@@ -186,6 +186,18 @@ vehicle (Gazebo with the Evo-Borne model), and uploads its own small mission
 
 ## Before the real vehicle
 
+- **Hip servos.** The script drives the hips with PWM on SERVO5-8, which is what
+  the Gazebo model expects. The Waveshare ST3020 in the CAD and the BOM is a
+  serial *bus* servo (TTL UART) and does not take PWM: either the script gets a
+  bus driver (a UART of the FC with `SERIALx_PROTOCOL 28`, through a bus adapter
+  board), or the hips use PWM servos. Not done yet.
+- **Wheel drivers** must take an RC PWM signal (1000-2000 us, 1500 = stop), like
+  the Scorpion Nano in the BOM. An H-bridge board that needs PWM + direction pins
+  will not work from SERVO9/10 directly.
+- **Parameters on the FC.** `evo_borne_copter.parm` is a SITL dump (simulation
+  sensors, EKF tuned on simulated noise, `SIM_*`): do not load it on the real
+  FC. Start from the ArduPilot defaults for the MicoAir743v2 and add only the
+  scripting lines of `evo_borne_hybrid.parm` (with the output changes below).
 - Remove the propellers for every bench test, including all ground-mode tests.
 - Calibrate the hip PWM in `HIPS` (DRIVE/FLY values per servo). Start with
   1400-1600 and widen slowly; mirrored servos may need DRIVE and FLY swapped.

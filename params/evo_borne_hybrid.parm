@@ -16,8 +16,8 @@ SCR_ENABLE 1
 # RC7 = DRIVE/FLY switch read by the Lua (low/mid = DRIVE, high = FLY)
 RC7_OPTION 300
 
-# hips: Script1-4. TRIM = 1000 so the legs stay folded (DRIVE) before the
-# script has loaded.
+# hips: Script1-4 (PWM, as the Gazebo model expects). Scripting outputs send
+# no pulse until the script sets them; the script sets DRIVE as soon as it loads.
 SERVO5_FUNCTION 94
 SERVO6_FUNCTION 95
 SERVO7_FUNCTION 96
