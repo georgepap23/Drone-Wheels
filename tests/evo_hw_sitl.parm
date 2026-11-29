@@ -1,0 +1,11 @@
+# Extra SITL settings for tests/test_evo_hw.py only (not for the real FC).
+# evo_borne_fc.parm sets 6S battery limits; give SITL a 6S battery.
+SIM_BATT_VOLTAGE 25.2
+# SITL has no RC receiver on SERIAL6; the test uses MAVLink RC override.
+SERIAL6_PROTOCOL -1
+# Some SITL versions (4.8-dev) do not simulate the 6S pack from
+# SIM_BATT_VOLTAGE; switch the voltage failsafe off for the test only.
+BATT_LOW_VOLT 0
+BATT_CRT_VOLT 0
+BATT_FS_LOW_ACT 0
+BATT_FS_CRT_ACT 0

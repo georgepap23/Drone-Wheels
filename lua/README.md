@@ -184,30 +184,103 @@ vehicle (Gazebo with the Evo-Borne model), and uploads its own small mission
 - Steering and speed control are simple (pure pursuit + P speed loop); tune
   with the `EVO_*` parameters above.
 
-## Before the real vehicle
+## Real vehicle (MicoAir743v2)
 
-- **Hip servos.** The script drives the hips with PWM on SERVO5-8, which is what
-  the Gazebo model expects. The Waveshare ST3020 in the CAD and the BOM is a
-  serial *bus* servo (TTL UART) and does not take PWM: either the script gets a
-  bus driver (a UART of the FC with `SERIALx_PROTOCOL 28`, through a bus adapter
-  board), or the hips use PWM servos. Not done yet.
-- **Wheel drivers** must take an RC PWM signal (1000-2000 us, 1500 = stop), like
-  the Scorpion Nano in the BOM. An H-bridge board that needs PWM + direction pins
-  will not work from SERVO9/10 directly.
-- **Parameters on the FC.** `evo_borne_copter.parm` is a SITL dump (simulation
-  sensors, EKF tuned on simulated noise, `SIM_*`): do not load it on the real
-  FC. Start from the ArduPilot defaults for the MicoAir743v2 and add only the
-  scripting lines of `evo_borne_hybrid.parm` (with the output changes below).
+On the real FC a second script, `evo_hw.lua`, sits between `evoborne.lua` and
+the parts. `evoborne.lua` is the same file as in SITL/Gazebo; it still writes
+hip and wheel commands, but to channels SERVO13-18 that have no pin.
+`evo_hw.lua` reads them back and drives the real hardware:
+
+| evoborne.lua writes | real part | evo_hw.lua sends |
+|---|---|---|
+| hips, Script1-4 (94-97) on SERVO13-16 | 4x Waveshare ST3020 (serial bus servo) | Feetech STS packets on UART5 through the Waveshare Bus Servo Adapter (A) |
+| wheels, Script5/6 (98/99) on SERVO17/18 | 2x Cytron MDD3A | A/B duty-cycle PWM on M5-M8 (Script7-10), 400 Hz |
+| (legs moving) | 4x JF-0630 solenoid locks | MOSFET gate on M9 (Script11) |
+
+What `evo_hw.lua` adds on top of `evoborne.lua`:
+
+- **Locks.** Before the legs move it energises the solenoids and waits
+  `EVH_UNLOCK_MS`. It releases them once every servo has been within `EVH_TOL`
+  of the end position for `EVH_LOCK_MS`. It assumes that a spring pushes the
+  pin in, i.e. energised = unlocked. If the mechanism is the other way round,
+  invert it in hardware.
+- **ARM only on measured position.** ARM is blocked unless all 4 servos answer
+  on the bus, report their FLY position and the locks are engaged.
+  `evoborne.lua` only knows what it commanded; this checks what actually
+  happened. A lost servo, a stuck leg or locks still open all block ARM, with
+  the reason in the PreArm message.
+- **Wheels only in measured DRIVE.** The MDD3A get no duty unless every servo
+  reports DRIVE, the locks are engaged and the vehicle is disarmed.
+- **Watchdog.** The outputs are refreshed with a 200 ms timeout and fall back
+  to `SERVOx_TRIM = 0` (no pulse). If the scripts stop, the MDD3A inputs go low
+  (brake) and the solenoids switch off. ARM is blocked if a TRIM is not 0.
+- **Log.** A log message `EVHW` records the state, the 4 measured positions and
+  the lock output at 10 Hz.
+
+### Setting up the FC
+
+1. Flash ArduCopter 4.6.x for MicoAir743v2 and load **only**
+   `params/evo_borne_fc.parm`, then reboot. Do not load `evo_borne_copter.parm`:
+   it is a SITL dump (simulated sensors, EKF tuned on simulated noise).
+2. Copy `evoborne.lua` and `evo_hw.lua` to `APM/scripts/` on the SD card.
+3. Bus IDs: connect **one servo at a time** to the Waveshare adapter and set the
+   IDs to 1 (FL), 2 (FR), 3 (RL), 4 (RR) with the Waveshare/Feetech tool. All
+   ST3020 ship with ID 1.
+4. Wiring: UART5 TX/RX/GND to the adapter (no 5 V from the FC). The servo
+   12 V comes from BEC #2. M5/M6 go to the left MDD3A (M1A+M2A / M1B+M2B), M7/M8
+   to the right one. M9 drives the MOSFET gate (with pull-down and a flyback
+   diode on each solenoid).
+
+### Calibration (props OFF)
+
+Until `EVH_D_xx` and `EVH_F_xx` differ, the script moves nothing and keeps the
+servo torque OFF. Every 3 s it prints the raw positions, e.g.
+`EVH: pos FL 2048 FR 2051 RL 2040 RR 2049`.
+
+1. Move each leg by hand to DRIVE and write the 4 values into `EVH_D_FL..RR`.
+2. Move each leg by hand to FLY and write the 4 values into `EVH_F_FL..RR`.
+   Mirrored legs simply get a smaller number.
+3. Once both are set, the script switches torque on, holding the legs where
+   they are, so nothing jumps. Then it follows the switch.
+4. Test the switch several times with the vehicle on a stand. Measure the
+   12 V servo current: the power budget says ~4.1-4.6 A for 4 servos, close to
+   the 5 A of the BEC. If it is too high, lower `EVH_SPEED`/`EVH_ACC`.
+5. Wheels: with the stick forward, both sides must turn forward. If a side runs
+   backwards, swap its A/B wires (or its motor wires). In GUIDED check that it
+   turns *towards* the target.
+
+The hip PWM values in `HIPS` inside `evoborne.lua` must stay 1000 (DRIVE) and
+2000 (FLY). With the bus servos all calibration lives in the `EVH_` parameters.
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `EVH_ENABLE` | 1 | 0 = driver off: outputs 0, ARM blocked |
+| `EVH_BAUD` | 1000000 | bus baud rate (ST3020 default 1 Mbit/s) |
+| `EVH_ID_FL..RR` | 1..4 | bus ID of each leg |
+| `EVH_D_FL..RR` | 2048 | raw servo position in DRIVE (0..4095 = 0..360 deg) |
+| `EVH_F_FL..RR` | 2048 | raw servo position in FLY |
+| `EVH_SPEED` | 1500 | servo speed limit, steps/s |
+| `EVH_ACC` | 50 | servo acceleration, x100 steps/s^2 |
+| `EVH_TOL` | 40 | position tolerance, steps (40 = 3.5 deg) |
+| `EVH_UNLOCK_MS` | 300 | solenoid pull-in time before the legs move |
+| `EVH_LOCK_MS` | 300 | time in position before the solenoids are released |
+| `EVH_WHEELS` | 1 | 1 = drive the MDD3A, 0 = leave the wheel outputs alone |
+| `EVH_SOL_MAX_MS` | 8000 | warning if the solenoids stay on longer |
+
+### Test of the driver (SITL, no Gazebo)
+
+`tests/test_evo_hw.py` runs SITL with `evo_borne_fc.parm` and plays 4 fake
+ST3020 servos on the SITL serial port, including the echo of a half-duplex
+adapter. The start commands are at the top of the file.
+
+### Other checks before the first flight
+
 - Remove the propellers for every bench test, including all ground-mode tests.
-- Calibrate the hip PWM in `HIPS` (DRIVE/FLY values per servo). Start with
-  1400-1600 and widen slowly; mirrored servos may need DRIVE and FLY swapped.
-- Check the wheel direction per side and swap the sign in `set_wheels` if a
-  side runs backwards. In GUIDED check that it turns *towards* the target.
+- Motor Test: check order and direction (`FRAME_TYPE 12`, BetaFlight X).
 - Calibrate the compass with the wheel motors running if they are close to it:
   ground navigation steers by the compass heading.
-- On the FC use one output per side (`SERVO9_FUNCTION 98`, `SERVO10_FUNCTION 99`)
-  and set `SERVO11_FUNCTION 0`, `SERVO12_FUNCTION 0`, unless those outputs are
-  really wired to wheels.
 - RC loss stops the wheels only if ArduPilot sees the failsafe. With ELRS over
   CRSF this works by default; never set the receiver to "hold last position".
+- Measure the real ground speed and set `EVO_SPD_MAX`. With the N20 150:1 and
+  the 12T/160T ring it is about 0.14 m/s.
 - Keep `EVO_AUTO_FLY = 0` until the manual drive → fly sequence is reliable.
