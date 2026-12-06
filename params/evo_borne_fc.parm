@@ -1,0 +1,111 @@
+# Evo-Borne on the REAL flight controller: MicoAir743v2 + ArduCopter 4.6.x
+#
+# Load this file ALONE on a freshly flashed FC (Mission Planner: Config ->
+# Full Parameter List -> Load from file; QGC: Parameters -> Tools -> Load).
+# Do NOT load evo_borne_copter.parm on the FC: it is a SITL dump (simulated
+# sensors, simulated battery, tuned EKF noise). Leave the EKF at its defaults.
+# Reboot after loading (SCR_ENABLE and SERIAL5_PROTOCOL need a reboot).
+#
+# Scripts on the SD card, folder APM/scripts/:
+#   evoborne.lua   transformation + ground modes (same file as in SITL)
+#   evo_hw.lua     drives the real parts: ST3020 bus, MDD3A, solenoids
+#
+# Output map
+#   M1-M4   rotors                 Motor1-4 (33-36), DShot600
+#   M5      MDD3A left  input A    Script7  (100)  duty-cycle PWM at SERVO_RATE
+#   M6      MDD3A left  input B    Script8  (101)
+#   M7      MDD3A right input A    Script9  (102)
+#   M8      MDD3A right input B    Script10 (103)
+#   M9      solenoid MOSFET gate   Script11 (104)  0 = off (locked), 100 % = on
+#   M10/M11 free (wheel encoder later)
+#   UART5   ST3020 bus (Waveshare Bus Servo Adapter A)
+#   SERVO13-18 have no pin on this board. evoborne.lua writes its hip and
+#   wheel commands there and evo_hw.lua reads them back.
+
+# ---------- frame and rotors ----------
+FRAME_CLASS 1
+# 12 = BetaFlight X motor order, the board default for 4-in-1 ESCs.
+# CHECK with Motor Test (props off) that A,B,C,D spin in the right place/direction.
+FRAME_TYPE 12
+MOT_PWM_TYPE 6
+SERVO1_FUNCTION 33
+SERVO2_FUNCTION 34
+SERVO3_FUNCTION 35
+SERVO4_FUNCTION 36
+# from analysis/EvoBorne_power_budget_fuses.md (no main fuse, limit current instead)
+MOT_BAT_CURR_MAX 80
+
+# ---------- scripting + switch ----------
+SCR_ENABLE 1
+# RC7 = DRIVE/FLY switch (low/mid = DRIVE, high = FLY)
+RC7_OPTION 300
+# AUTO missions that drive and then fly (see lua/README.md)
+AUTO_OPTIONS 3
+
+# ---------- virtual channels used between the two scripts ----------
+SERVO13_FUNCTION 94
+SERVO14_FUNCTION 95
+SERVO15_FUNCTION 96
+SERVO16_FUNCTION 97
+SERVO17_FUNCTION 98
+SERVO18_FUNCTION 99
+
+# ---------- wheels: 2x Cytron MDD3A ----------
+# M5-M8 share timers TIM3 + TIM4. SERVO_RATE sets their PWM frequency;
+# 400 Hz -> 2500 us period, evo_hw.lua writes 0..2500 us = 0..100 % duty.
+SERVO_RATE 400
+SERVO5_FUNCTION 100
+SERVO6_FUNCTION 101
+SERVO7_FUNCTION 102
+SERVO8_FUNCTION 103
+# TRIM = 0 (and MIN = 0): when evo_hw.lua stops refreshing these outputs
+# ArduPilot falls back to SERVOx_TRIM (scripting outputs are "angle" type),
+# i.e. no pulse = 0 % duty. With the default 1500 us at 400 Hz the MDD3A would
+# get 60 % duty and the wheels would run on.
+SERVO5_MIN 0
+SERVO5_TRIM 0
+SERVO6_MIN 0
+SERVO6_TRIM 0
+SERVO7_MIN 0
+SERVO7_TRIM 0
+SERVO8_MIN 0
+SERVO8_TRIM 0
+SERVO5_MAX 2500
+SERVO6_MAX 2500
+SERVO7_MAX 2500
+SERVO8_MAX 2500
+
+# ---------- solenoid locks ----------
+SERVO9_FUNCTION 104
+SERVO9_MIN 0
+SERVO9_TRIM 0
+SERVO9_MAX 2500
+
+# ---------- ST3020 bus servos ----------
+# 28 = Scripting. evo_hw.lua opens the port at EVH_BAUD (1 Mbit/s = ST3020 default).
+SERIAL5_PROTOCOL 28
+# (values above 2000 are taken as the exact baud rate)
+SERIAL5_BAUD 1000000
+
+# ---------- receiver / GPS (board defaults, written here to be explicit) ----------
+SERIAL3_PROTOCOL 5
+SERIAL6_PROTOCOL 23
+RSSI_TYPE 3
+
+# ---------- board ----------
+# no safety switch on the vehicle: outputs must not be held at 0
+BRD_SAFETY_DEFLT 0
+
+# ---------- battery (6S 1400 mAh; set 2800 if the two packs fly in parallel) ----------
+BATT_MONITOR 4
+BATT_CAPACITY 1400
+BATT_LOW_VOLT 21.0
+BATT_CRT_VOLT 19.8
+BATT_FS_LOW_ACT 2
+BATT_FS_CRT_ACT 1
+
+# ---------- evo_hw.lua: calibrate on the bench, then save ----------
+# EVH_ID_FL..RR  bus IDs (1..4), set them one servo at a time with the Waveshare tool
+# EVH_D_xx       raw position in DRIVE for each leg   (read EVHW.Px in the log /
+# EVH_F_xx       raw position in FLY for each leg      the "not at FLY (pos ..)" message)
+# Until D and F differ the script moves nothing and ARM stays blocked.
