@@ -1,0 +1,10 @@
+{
+  "started": "2026-11-28T10:24:29",
+  "connection": "udp:127.0.0.1:14551",
+  "scenario": "hover_learn",
+  "baseline_file": "/Users/constantinepapakonstantinou/MEKKA/ardupilot-gazebo-sitl-setup/tuning/config/baseline_params.yaml",
+  "tuning_file": "/private/tmp/claude-502/-Users-constantinepapakonstantinou/c34c1aa1-d8e3-4c56-a7a3-c904eba79a49/scratchpad/exp/t6_posne17.yaml",
+  "truth_rows": 5088,
+  "duration_s": 86.7,
+  "log_file": "/Users/constantinepapakonstantinou/MEKKA/ardupilot-gazebo-sitl-setup/tuning/results/20261128_102429_hover_learn/00000023.BIN"
+}

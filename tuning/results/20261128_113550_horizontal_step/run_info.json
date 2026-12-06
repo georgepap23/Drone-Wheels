@@ -1,0 +1,10 @@
+{
+  "started": "2026-11-28T11:35:50",
+  "connection": "udp:127.0.0.1:14551",
+  "scenario": "horizontal_step",
+  "baseline_file": "/Users/constantinepapakonstantinou/MEKKA/ardupilot-gazebo-sitl-setup/tuning/config/baseline_params.yaml",
+  "tuning_file": "tuning/config/kalman_tuning.yaml",
+  "truth_rows": 3669,
+  "duration_s": 62.5,
+  "log_file": "/Users/constantinepapakonstantinou/MEKKA/ardupilot-gazebo-sitl-setup/tuning/results/20261128_113550_horizontal_step/00000026.BIN"
+}

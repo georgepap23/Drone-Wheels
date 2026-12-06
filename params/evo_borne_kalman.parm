@@ -1,0 +1,24 @@
+# Evo-Borne EKF3 and IMU filter parameters, generated from tuning/config/kalman_tuning.yaml
+# (sections 2 and 3: INS_* filters and EK3_* estimator). Controller (ATC_/PSC_) and SIM_* values
+# are not included. Regenerate this file if kalman_tuning.yaml changes.
+# Load after the other parm files so these values override them.
+INS_GYRO_FILTER    20
+INS_ACCEL_FILTER   20
+EK3_ACC_P_NSE      0.35
+EK3_GYRO_P_NSE     0.015
+EK3_GBIAS_P_NSE    0.001
+EK3_ABIAS_P_NSE    0.02
+EK3_POSNE_M_NSE    2.7
+EK3_VELNE_M_NSE    0.1
+EK3_VELD_M_NSE     0.5
+EK3_ALT_M_NSE      0.05
+EK3_MAG_M_NSE      0.01
+EK3_POS_I_GATE     500
+EK3_VEL_I_GATE     500
+EK3_HGT_I_GATE     500
+EK3_MAG_I_GATE     300
+EK3_GLITCH_RAD     25
+EK3_ACC_BIAS_LIM   1.0
+EK3_TAU_OUTPUT     25
+EK3_HGT_DELAY      60
+EK3_HRT_FILT       2.0

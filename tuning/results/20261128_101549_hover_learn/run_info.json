@@ -1,0 +1,10 @@
+{
+  "started": "2026-11-28T10:15:49",
+  "connection": "udp:127.0.0.1:14551",
+  "scenario": "hover_learn",
+  "baseline_file": "/Users/constantinepapakonstantinou/MEKKA/ardupilot-gazebo-sitl-setup/tuning/config/baseline_params.yaml",
+  "tuning_file": "tuning/config/kalman_nonoise_test.yaml",
+  "truth_rows": 5029,
+  "duration_s": 85.7,
+  "log_file": "/Users/constantinepapakonstantinou/MEKKA/ardupilot-gazebo-sitl-setup/tuning/results/20261128_101549_hover_learn/00000021.BIN"
+}

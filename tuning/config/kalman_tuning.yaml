@@ -1,0 +1,223 @@
+# Kalman (EKF3) and filter tuning, with the controller values it runs alongside.
+#
+# Use with: python tuning/run_test.py --config tuning/config/kalman_tuning.yaml
+# Applied after baseline_params.yaml, so the baseline and this file are the two inputs.
+#
+# Values start at the ArduPilot 4.6.0-beta1 defaults, so the first run measures the
+# unmodified estimator and controller. Change one group at a time.
+#
+# Groups in this file:
+#   1. Controller (ATC_*, PSC_*): copied from step11_autotune.yaml, same values.
+#   2. Sensor filters (INS_*): IMU low-pass filters, run before the EKF and the controllers.
+#   3. EKF3 (EK3_*): the 15 parameters we chose for the first Kalman tuning pass.
+#
+# How the EKF3 parameters map to the Kalman filter (standard EKF meaning; the
+# covariance initialisation is verified in AP_NavEKF3_core.cpp:561):
+#   Q, process noise: how much the state may change between updates. Larger Q = the
+#       filter trusts its model less and follows the measurements more.
+#       EK3_ACC_P_NSE, EK3_GYRO_P_NSE, EK3_GBIAS_P_NSE, EK3_ABIAS_P_NSE.
+#   R, measurement noise: how noisy each sensor is. Larger R = the filter trusts that
+#       sensor less. EK3_POSNE_M_NSE, EK3_VELNE_M_NSE, EK3_VELD_M_NSE, EK3_ALT_M_NSE,
+#       EK3_MAG_M_NSE.
+#   P, state covariance: the filter's uncertainty about its own estimate. There is no
+#       parameter that sets the starting P directly. EKF3 builds it at startup from the
+#       R values above (position, velocity, height, magnetometer) and EK3_ACC_BIAS_LIM,
+#       and fixes the starting attitude uncertainty at 0.1 rad. Changing an R value
+#       therefore also changes the starting P.
+#   Gates: the innovation check. A measurement is rejected when its innovation is larger
+#       than (gate % of) the standard deviation sqrt(H P H' + R). Lower gate = more
+#       rejection of outliers.
+#   Output filter: smooths the estimate sent to the controllers, at the cost of lag.
+
+
+# =============================================================================
+# 1. Controller: attitude, rate and position (copied from step11_autotune.yaml)
+# =============================================================================
+
+# Attitude angle loop (outer loop: lean error -> desired rate)
+ATC_ANG_RLL_P: 6.0          # Roll angle P gain: lean error (deg) -> desired roll rate (deg/s)
+ATC_ANG_PIT_P: 6.0          # Pitch angle P gain: lean error -> desired pitch rate
+ATC_ANG_YAW_P: 6.0          # Yaw angle P gain: heading error -> desired yaw rate
+ATC_ANG_LIM_TC: 1.0         # Time constant (s) that limits lean angle to keep altitude while leaning
+ATC_ANGLE_MAX: 30           # Maximum lean angle in every flight mode (degrees)
+ATC_ANGLE_BOOST: 1          # 1 = raise throttle as the vehicle leans, to avoid losing altitude
+ATC_INPUT_TC: 0.1           # Pilot input smoothing (s). Low = sharper response, high = softer
+
+# Rate loop, roll (inner loop: rate error -> motor output). P, I, D = proportional,
+# integral, derivative. FF = feed-forward. FLTD/FLTE/FLTT = filter cutoffs (Hz) on the
+# D term, the error and the target. NEF/NTF = notch filter indices. PDMX/SMAX = limits.
+ATC_RAT_RLL_P: 0.135        # Roll rate P gain: rate error -> motor correction
+ATC_RAT_RLL_I: 0.135        # Roll rate I gain: removes steady rate error over time
+ATC_RAT_RLL_D: 0.0054       # Roll rate D gain: damps fast changes in rate error
+ATC_RAT_RLL_IMAX: 0.5       # Maximum output the I term can contribute (limits windup)
+ATC_RAT_RLL_FF: 0           # Feed-forward: adds output directly from the desired rate
+ATC_RAT_RLL_D_FF: 0         # Feed-forward on the D term
+ATC_RAT_RLL_FLTD: 20        # D-term filter cutoff (Hz). Lower = smoother, more lag
+ATC_RAT_RLL_FLTE: 0         # Error filter cutoff (Hz). 0 = no filter
+ATC_RAT_RLL_FLTT: 20        # Target filter cutoff (Hz) on the desired rate
+ATC_RAT_RLL_NEF: 0          # Notch filter index for the error signal. 0 = off
+ATC_RAT_RLL_NTF: 0          # Notch filter index for the target signal. 0 = off
+ATC_RAT_RLL_PDMX: 0         # Max output of the P+D sum (0 = no limit)
+ATC_RAT_RLL_SMAX: 0         # Max slew rate of the P+D output (0 = no limit)
+
+# Rate loop, pitch (same meanings as roll)
+ATC_RAT_PIT_P: 0.135        # Pitch rate P gain
+ATC_RAT_PIT_I: 0.135        # Pitch rate I gain
+ATC_RAT_PIT_D: 0.0054       # Pitch rate D gain
+ATC_RAT_PIT_IMAX: 0.5       # Maximum output the pitch I term can contribute
+ATC_RAT_PIT_FF: 0           # Pitch rate feed-forward
+ATC_RAT_PIT_D_FF: 0         # Pitch D-term feed-forward
+ATC_RAT_PIT_FLTD: 20        # Pitch D-term filter cutoff (Hz)
+ATC_RAT_PIT_FLTE: 0         # Pitch error filter cutoff (Hz)
+ATC_RAT_PIT_FLTT: 20        # Pitch target filter cutoff (Hz)
+ATC_RAT_PIT_NEF: 0          # Pitch error notch filter index
+ATC_RAT_PIT_NTF: 0          # Pitch target notch filter index
+ATC_RAT_PIT_PDMX: 0         # Pitch P+D sum limit
+ATC_RAT_PIT_SMAX: 0         # Pitch slew-rate limit on the P+D output
+
+# Rate loop, yaw
+ATC_RAT_YAW_P: 1.0          # Yaw rate P gain
+ATC_RAT_YAW_I: 0.1          # Yaw rate I gain
+ATC_RAT_YAW_D: 0            # Yaw rate D gain (usually 0 for yaw)
+ATC_RAT_YAW_IMAX: 0.5       # Maximum output the yaw I term can contribute
+ATC_RAT_YAW_FF: 0           # Yaw rate feed-forward
+ATC_RAT_YAW_D_FF: 0         # Yaw D-term feed-forward
+ATC_RAT_YAW_FLTD: 20        # Yaw D-term filter cutoff (Hz)
+ATC_RAT_YAW_FLTE: 2.5       # Yaw error filter cutoff (Hz)
+ATC_RAT_YAW_FLTT: 20        # Yaw target filter cutoff (Hz)
+ATC_RAT_YAW_NEF: 0          # Yaw error notch filter index
+ATC_RAT_YAW_NTF: 0          # Yaw target notch filter index
+ATC_RAT_YAW_PDMX: 0         # Yaw P+D sum limit
+ATC_RAT_YAW_SMAX: 0         # Yaw slew-rate limit on the P+D output
+
+# Rate feed-forward and rate limits
+ATC_RATE_FF_ENAB: 1         # 1 = use body-frame rate feed-forward
+ATC_RATE_R_MAX: 0           # Max roll rate (deg/s). 0 = use the default
+ATC_RATE_P_MAX: 0           # Max pitch rate (deg/s). 0 = use the default
+ATC_RATE_Y_MAX: 0           # Max yaw rate (deg/s). 0 = use the default
+ATC_RATE_WPY_MAX: 60        # Max rate the yaw target can change in auto-type modes (deg/s)
+ATC_ACC_R_MAX: 1100         # Max roll acceleration (deg/s^2)
+ATC_ACC_P_MAX: 1100         # Max pitch acceleration (deg/s^2)
+ATC_ACC_Y_MAX: 270          # Max yaw acceleration (deg/s^2)
+
+# Throttle vs attitude priority
+ATC_THR_MIX_MIN: 0.1        # Priority of attitude control while landing (higher = attitude first)
+ATC_THR_MIX_MAN: 0.1        # Priority of attitude control in manual flight
+ATC_THR_MIX_MAX: 0.5        # Priority of attitude control in active (auto) flight
+ATC_THR_G_BOOST: 0          # Throttle-gain boost ratio. 0 = off, 1 = full boost
+ATC_LAND_R_MULT: 1.0        # Roll gain multiplier while landed (1.0 = no reduction)
+ATC_LAND_P_MULT: 1.0        # Pitch gain multiplier while landed (1.0 = no reduction)
+ATC_LAND_Y_MULT: 1.0        # Yaw gain multiplier while landed (1.0 = no reduction)
+
+# Position controller, horizontal (north/east)
+PSC_NE_POS_P: 1.5           # Horizontal position P gain: position error -> desired velocity
+PSC_NE_VEL_P: 3.0           # Horizontal velocity P gain: velocity error -> desired acceleration
+PSC_NE_VEL_I: 1.0           # Horizontal velocity I gain (removes steady velocity error)
+PSC_NE_VEL_D: 0.25          # Horizontal velocity D gain (damps velocity changes)
+PSC_NE_VEL_IMAX: 10         # Maximum output the horizontal velocity I term can contribute
+PSC_NE_VEL_FF: 0            # Horizontal velocity feed-forward
+PSC_NE_VEL_FLTD: 5          # Horizontal velocity D-term filter cutoff (Hz)
+PSC_NE_VEL_FLTE: 5          # Horizontal velocity error filter cutoff (Hz)
+PSC_NE_JERK: 2.5            # Max horizontal jerk (m/s^3)
+WP_ACC: 1.25                # Max horizontal acceleration/braking in GUIDED/AUTO (m/s^2)
+
+# Position controller, vertical (altitude). D = "down" in NED, so these are the altitude loops.
+PSC_D_POS_P: 1.0            # Altitude P gain: height error -> desired climb rate
+PSC_D_VEL_P: 5.0            # Climb-rate P gain: climb-rate error -> throttle correction
+PSC_D_VEL_I: 0              # Climb-rate I gain (0 here; the throttle I term is separate)
+PSC_D_VEL_D: 0              # Climb-rate D gain
+PSC_D_VEL_IMAX: 10          # Maximum output the climb-rate I term can contribute
+PSC_D_VEL_FF: 0             # Climb-rate feed-forward
+PSC_D_VEL_FLTD: 5           # Climb-rate D-term filter cutoff (Hz)
+PSC_D_VEL_FLTE: 5           # Climb-rate error filter cutoff (Hz)
+PSC_D_ACC_P: 0.05           # Vertical acceleration P gain: acceleration error -> throttle
+PSC_D_ACC_I: 0.1            # Vertical acceleration I gain
+PSC_D_ACC_D: 0              # Vertical acceleration D gain
+PSC_D_ACC_IMAX: 0.8         # Maximum output the vertical acceleration I term can contribute
+PSC_D_ACC_FF: 0             # Vertical acceleration feed-forward
+PSC_D_ACC_D_FF: 0           # Vertical acceleration D-term feed-forward
+PSC_D_ACC_FLTD: 0           # Vertical acceleration D-term filter cutoff (Hz). 0 = no filter
+PSC_D_ACC_FLTE: 20          # Vertical acceleration error filter cutoff (Hz)
+PSC_D_ACC_FLTT: 0           # Vertical acceleration target filter cutoff (Hz). 0 = no filter
+PSC_D_ACC_NEF: 0            # Vertical acceleration error notch index
+PSC_D_ACC_NTF: 0            # Vertical acceleration target notch index
+PSC_D_ACC_PDMX: 0           # Vertical acceleration P+D sum limit
+PSC_D_ACC_SMAX: 0           # Vertical acceleration slew-rate limit
+PSC_D_JERK: 5               # Max vertical jerk (m/s^3)
+PSC_ANGLE_MAX: 0            # Max lean angle the position controller may request (deg). 0 = use ATC_ANGLE_MAX
+
+
+# =============================================================================
+# 2. Sensor filters: IMU low-pass filters, applied before the EKF and the controllers
+# =============================================================================
+# ArduPilot defaults for Copter (AP_InertialSensor.cpp:65-66). Lower cutoff = less
+# vibration gets through, but more phase lag. Tune on the real vehicle, not in SITL.
+INS_GYRO_FILTER: 20         # Gyro low-pass cutoff (Hz). Applied to the rate data used by the controllers and the EKF
+INS_ACCEL_FILTER: 20        # Accelerometer low-pass cutoff (Hz). Applied to the acceleration data used by the EKF
+
+
+# =============================================================================
+# 3. EKF3 state estimator: the 18 parameters chosen for the first Kalman tuning pass
+#    (4 process noise, 5 measurement noise, 4 gates, 5 other filter settings)
+# =============================================================================
+
+# --- Q: process noise (how fast the state can change that the model doesn't predict) ---
+EK3_ACC_P_NSE: 0.35         # Q, accelerometer process noise. Higher = accelerometer trusted less, estimate follows it more
+EK3_GYRO_P_NSE: 0.015       # Q, gyro process noise. Higher = gyro trusted less, attitude follows the measurements more
+EK3_GBIAS_P_NSE: 0.001      # Q, gyro bias process noise. Higher = gyro bias estimated faster (also more noise in the bias)
+EK3_ABIAS_P_NSE: 0.02       # Q, accelerometer bias process noise (vertical). Higher = accelerometer bias adapts faster
+
+# --- R: measurement noise (how noisy each sensor is) ---
+EK3_POSNE_M_NSE: 2.7        # R, GPS horizontal position noise (m). Higher = GPS position trusted less. 2.0 m CEP (NEO-M9N-00B) is about 1.7 m per axis (1 sigma). Was 0.5. Flight test with GPS error on: north swing 2.0 -> 0.5 m, east 1.9 -> 1.0 m
+EK3_VELNE_M_NSE: 0.1        # R, GPS horizontal velocity noise (m/s). Higher = GPS velocity trusted less. Test option A (was 0.3): cut the velocity swing about 5x in the flight test; not yet confirmed as the right value
+EK3_VELD_M_NSE: 0.5         # R, GPS vertical velocity noise (m/s). Higher = GPS vertical velocity trusted less
+EK3_ALT_M_NSE: 0.05         # R, barometer altitude noise (m). Higher = barometer trusted less. Matches the simulated barometer (SIM_BARO_RND 0.08 m, RMS about 0.046 m). Was 2.0
+EK3_MAG_M_NSE: 0.01         # R, compass noise (gauss). Higher = compass trusted less. QMC5883L datasheet: 2 mG std dev, which is below this parameter's minimum (0.01 G), so 0.01 G is the closest allowed value. Was 0.05
+
+# --- Innovation gates: reject a measurement when it is this many standard deviations away ---
+EK3_POS_I_GATE: 500         # GPS position gate (% of std dev). Lower = more GPS points rejected as outliers
+EK3_VEL_I_GATE: 500         # GPS velocity gate (% of std dev). Lower = more GPS velocity rejected
+EK3_HGT_I_GATE: 500         # Height gate (% of std dev). Lower = more height data rejected
+EK3_MAG_I_GATE: 300         # Compass gate (% of std dev). Lower = more compass data rejected
+
+# --- Other filter settings ---
+EK3_GLITCH_RAD: 25          # Max GPS position jump (m) accepted before the point is treated as a glitch
+EK3_ACC_BIAS_LIM: 1.0       # Max accelerometer bias the filter may estimate (m/s^2). Also sets the starting P for the bias states
+EK3_TAU_OUTPUT: 25          # Output filter time constant (centiseconds). 25 = 0.25 s. Higher = smoother estimate, more lag
+EK3_HGT_DELAY: 60           # Delay (ms) of height measurements behind the IMU. Should match the real barometer delay
+EK3_HRT_FILT: 2.0           # Crossover frequency (Hz) of the height-rate filter
+
+
+# =============================================================================
+# 4. Simulator sensor noise (SITL SIM_* parameters). These describe the sensors on the
+#    real MicoAir743 V2 and M10 GPS, so the EKF is tested against realistic errors.
+#    Proposed values only: baseline_params.yaml and the .parm files are not changed yet.
+#    Gyro and accel noise is not here: it is set in the Gazebo IMU (model.sdf). Checked against
+#    the BMI088 datasheet: the noise density matches at the 1 kHz Gazebo rate. Biases do not match (see notes).
+# =============================================================================
+
+# Barometer (SPL06-001, from the Goertek datasheet figures): pressure noise 0.3-0.6 Pa
+# in high-precision mode. Assumes the FC's 8x oversampling is high-precision mode; confirm
+# in the datasheet. 1 Pa is about 0.083 m of altitude, so 0.3-0.6 Pa is 0.025-0.05 m RMS.
+# SITL adds uniform noise in [-RND, +RND], so RMS = RND/sqrt(3). 0.08 m gives ~0.046 m RMS,
+# the upper end of the range. This replaces the 0.24 m value in baseline_params.yaml, which
+# is applied first and overridden here.
+SIM_BARO_RND: 0.08          # Barometer noise amplitude (m). Uniform, RMS about 0.046 m
+
+# GPS. Position error from the u-blox NEO-M9N-00B datasheet, Table 1: 2.0 m CEP (multi-constellation,
+# typical). The chip is the M9 family; the MicoAir MG-903 lists u-blox m9140, which is not confirmed
+# to be the same as NEO-M9N-00B. Verified in SITL: with 2.0 m on, the EKF follows a 12.5 s north/east swing (the simulator's wander cycle).
+SIM_GPS1_HNSE: 2.0          # Horizontal error radius (m), from the 2.0 m CEP figure. CEP is a percentile, so this is an approximation
+SIM_GPS1_ACC: 1.7           # Horizontal accuracy the GPS reports to the EKF (1 sigma, m). 2.0 m CEP = 1.7 m 1 sigma per axis. Was 0.3 (SITL default). Vertical accuracy is not in the datasheet
+SIM_GPS1_HZ: 25             # GPS update rate (Hz). NEO-M9N max is 25 Hz (datasheet Table 1); MG-903 product page: 25 Hz. The 5 Hz in baseline_params.yaml and the .parm file is not used by this file
+# GPS velocity error. NEO-M9N-00B: velocity accuracy 0.05 m/s, 50% at 30 m/s dynamic (not hover).
+# SITL: velocity error = VERR x uniform[-1,1], so RMS = VERR/sqrt(3). 0.05 m/s at 50% = 0.074 m/s 1 sigma (1-D), so VERR = 0.074 x sqrt(3) = 0.13.
+SIM_GPS1_VERR_X: 0.13       # North velocity error amplitude (m/s). Datasheet-derived, dynamic figure, so likely conservative for hover. 
+SIM_GPS1_VERR_Y: 0.13       # East velocity error amplitude (m/s). Datasheet-derived. 
+# SIM_GPS1_VERR_Z and SIM_GPS1_NOISE (vertical) left at 0: the datasheet gives no vertical accuracy.
+
+# Compass: IST8310 (the MG-903 chip). IST8310 datasheet: resolution 0.3 uT/LSB = 3 mG per LSB,
+# and the zero-field offset is +/-0.3 uT RMS = 3 mG RMS. The datasheet gives no per-sample noise
+# density, so 3 mG RMS is used as a conservative figure. SITL: RND = sqrt(3) x RMS = 5.2 mG.
+# (Quantisation alone would be 0.87 mG RMS, a lower bound.) Was 3.5 (QMC5883L value).
+SIM_MAG_RND: 5.2            # Compass noise amplitude (milli-gauss). Uniform +/-5.2 mG per axis, 3 mG RMS (IST8310 zero-field offset RMS)

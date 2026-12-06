@@ -32,7 +32,8 @@ WANTED = {
     "CTUN": ["DAlt", "Alt", "ThO", "ThH"],  # altitude; throttle out and learned hover throttle
     "PSCN": ["DPN"],           # desired north position (controller reference)
     "PSCE": ["DPE"],           # desired east position
-    "XKF1": ["PN", "PE", "GX", "GY", "GZ"],  # EKF position estimate and gyro bias
+    "XKF1": ["PN", "PE", "PD", "GX", "GY", "GZ", "Roll", "Pitch", "Yaw"],  # EKF estimate, gyro bias, attitude
+    "SIM": ["Roll", "Pitch", "Yaw", "Alt"],  # simulator truth from SITL (latitude/longitude are not usable)
     "XKF2": ["AX", "AY", "AZ"],              # accelerometer bias
     "XKF4": ["SV", "SP", "SH", "SM"],        # innovation test ratios
     "XKF5": ["ePos", "eVel", "eAng"],        # EKF accuracy estimates
@@ -147,6 +148,40 @@ def figure_state(data):
     return fig
 
 
+def _derive(data):
+    """Add the signals that need converting before comparing: height in metres, both
+    positive upwards. The EKF's PD is positive down, so height = -PD. The simulator's Alt
+    is above sea level, so its height = Alt minus its value at the start of the window."""
+    if "XKF1.PD" in data:
+        t, pd = data["XKF1.PD"]
+        data["DERIVED.height_ekf"] = (t, [-v for v in pd])
+    if "SIM.Alt" in data:
+        t, alt = data["SIM.Alt"]
+        if alt:
+            data["DERIVED.height_sim"] = (t, [a - alt[0] for a in alt])
+
+
+def figure_truth(data):
+    """Simulator truth against the EKF estimate. North and east truth is not in the log."""
+    _derive(data)
+    titles = ["Height above start (m): simulator vs EKF", "Roll (deg)", "Pitch (deg)",
+              "Yaw (deg): simulator vs EKF", "North and east position (m): EKF only"]
+    y = ["m", "deg", "deg", "deg", "m"]
+    fig = _figure(titles, y, height_per_row=200,
+                  title="Truth vs estimate (simulator = dashed, EKF = solid)")
+    _trace(fig, 1, data, "DERIVED.height_sim", "simulator", REF)
+    _trace(fig, 1, data, "DERIVED.height_ekf", "EKF", ACT)
+    _trace(fig, 2, data, "SIM.Roll", "simulator", REF)
+    _trace(fig, 2, data, "XKF1.Roll", "EKF", ACT)
+    _trace(fig, 3, data, "SIM.Pitch", "simulator", REF)
+    _trace(fig, 3, data, "XKF1.Pitch", "EKF", ACT)
+    _trace(fig, 4, data, "SIM.Yaw", "simulator", REF)
+    _trace(fig, 4, data, "XKF1.Yaw", "EKF", ACT)
+    _trace(fig, 5, data, "XKF1.PN", "north (EKF)", ACT)
+    _trace(fig, 5, data, "XKF1.PE", "east (EKF)", dict(color="#2ca02c", width=1.6))
+    return fig
+
+
 def figure_estimator(data):
     titles = ["Innovation test ratios (below the red line = healthy)",
               "EKF accuracy estimates (smaller = more confident)",
@@ -208,7 +243,8 @@ def plot_log(log_path, out_dir=None):
     start, end = last_armed_window(arm_events, raw)
     data = _window(raw, start, end)
 
-    figures = [figure_state(data), figure_rates(data), figure_pid_terms(data), figure_estimator(data)]
+    figures = [figure_truth(data), figure_state(data), figure_rates(data),
+               figure_pid_terms(data), figure_estimator(data)]
     parts = []
     for i, fig in enumerate(figures):
         parts.append(fig.to_html(full_html=False, include_plotlyjs=(i == 0)))

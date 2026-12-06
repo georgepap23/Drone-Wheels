@@ -1,0 +1,496 @@
+{
+  "summary": {
+    "signal": "angle",
+    "num_steps": 27,
+    "worst_overshoot_pct": 62.67703170477121,
+    "worst_settling_time_s": null,
+    "worst_steady_state_error": 9.94879912644442,
+    "worst_hold_rms_error": 4.683737318277843,
+    "peak_roll_deg": null,
+    "peak_pitch_deg": null
+  },
+  "steps": [
+    {
+      "t_start": 4.247678995132446,
+      "from_target": 0.0,
+      "to_target": 15.0,
+      "step_size": 15.0,
+      "notes": [],
+      "rise_time_s": 0.2493908405303955,
+      "overshoot_pct": 0.3514046319020636,
+      "settling_time_s": 0.2493908405303955,
+      "steady_state_error": -1.78737279002398
+    },
+    {
+      "t_start": 5.24599289894104,
+      "from_target": 15.0,
+      "to_target": -15.0,
+      "step_size": -30.0,
+      "notes": [],
+      "rise_time_s": 0.24866795539855957,
+      "overshoot_pct": 1.0513098002494337,
+      "settling_time_s": 0.24866795539855957,
+      "steady_state_error": 4.128371836473984
+    },
+    {
+      "t_start": 6.247064113616943,
+      "from_target": -15.0,
+      "to_target": 0.0,
+      "step_size": 15.0,
+      "notes": [],
+      "rise_time_s": 0.25113987922668457,
+      "overshoot_pct": 58.49938064987876,
+      "settling_time_s": 4.2519707679748535,
+      "steady_state_error": 1.743204023814237
+    },
+    {
+      "t_start": 11.749011039733887,
+      "from_target": 0.0,
+      "to_target": 15.0,
+      "step_size": 15.0,
+      "notes": [],
+      "rise_time_s": 0.25035595893859863,
+      "overshoot_pct": 0.3496515500150954,
+      "settling_time_s": 0.4985949993133545,
+      "steady_state_error": -2.3667310999307345
+    },
+    {
+      "t_start": 12.747858047485352,
+      "from_target": 15.0,
+      "to_target": -15.0,
+      "step_size": -30.0,
+      "notes": [],
+      "rise_time_s": 0.25041890144348145,
+      "overshoot_pct": 1.1438816308003474,
+      "settling_time_s": 0.25041890144348145,
+      "steady_state_error": 6.087893825443081
+    },
+    {
+      "t_start": 13.747736930847168,
+      "from_target": -15.0,
+      "to_target": 0.0,
+      "step_size": 15.0,
+      "notes": [],
+      "rise_time_s": 0.49871206283569336,
+      "overshoot_pct": 62.67703170477121,
+      "settling_time_s": 4.249644041061401,
+      "steady_state_error": 1.7305726228108236
+    },
+    {
+      "t_start": 19.25008487701416,
+      "from_target": 0.0,
+      "to_target": 15.0,
+      "step_size": 15.0,
+      "notes": [],
+      "rise_time_s": 0.49984216690063477,
+      "overshoot_pct": 0.30749789918749215,
+      "settling_time_s": 0.49984216690063477,
+      "steady_state_error": -3.5837765747608024
+    },
+    {
+      "t_start": 20.24826192855835,
+      "from_target": 15.0,
+      "to_target": -15.0,
+      "step_size": -30.0,
+      "notes": [],
+      "rise_time_s": 0.25018310546875,
+      "overshoot_pct": 1.5004858073667027,
+      "settling_time_s": 0.5010499954223633,
+      "steady_state_error": 7.889724195475479
+    },
+    {
+      "t_start": 21.249747037887573,
+      "from_target": -15.0,
+      "to_target": 0.0,
+      "step_size": 15.0,
+      "notes": [],
+      "rise_time_s": 0.24994301795959473,
+      "overshoot_pct": 1.3055699380500663,
+      "settling_time_s": 0.49971699714660645,
+      "steady_state_error": -0.030745034455925035
+    },
+    {
+      "t_start": 26.749337911605835,
+      "from_target": 0.0,
+      "to_target": 15.0,
+      "step_size": 15.0,
+      "notes": [],
+      "rise_time_s": 0.25098514556884766,
+      "overshoot_pct": 0.3783041935832898,
+      "settling_time_s": 0.5002350807189941,
+      "steady_state_error": -4.450287963525515
+    },
+    {
+      "t_start": 27.750657081604004,
+      "from_target": 15.0,
+      "to_target": -15.0,
+      "step_size": -30.0,
+      "notes": [],
+      "rise_time_s": 0.24967598915100098,
+      "overshoot_pct": 2.2610899815150187,
+      "settling_time_s": 0.49907588958740234,
+      "steady_state_error": 8.824758096386592
+    },
+    {
+      "t_start": 28.749928951263428,
+      "from_target": -15.0,
+      "to_target": 0.0,
+      "step_size": 15.0,
+      "notes": [],
+      "rise_time_s": 0.24995875358581543,
+      "overshoot_pct": 59.83253112302771,
+      "settling_time_s": 4.250031232833862,
+      "steady_state_error": 0.8381915896734363
+    },
+    {
+      "t_start": 34.25028395652771,
+      "from_target": 0.0,
+      "to_target": 15.0,
+      "step_size": 15.0,
+      "notes": [],
+      "rise_time_s": 0.24899625778198242,
+      "overshoot_pct": 0.36276551322151906,
+      "settling_time_s": 0.49929308891296387,
+      "steady_state_error": -4.84791671084621
+    },
+    {
+      "t_start": 35.249805212020874,
+      "from_target": 15.0,
+      "to_target": -15.0,
+      "step_size": -30.0,
+      "notes": [],
+      "rise_time_s": 0.2503170967102051,
+      "overshoot_pct": 2.311969199007291,
+      "settling_time_s": 0.49990177154541016,
+      "steady_state_error": 9.94879912644442
+    },
+    {
+      "t_start": 36.24909496307373,
+      "from_target": -15.0,
+      "to_target": 0.0,
+      "step_size": 15.0,
+      "notes": [],
+      "rise_time_s": 0.25025415420532227,
+      "overshoot_pct": 56.498971921238365,
+      "settling_time_s": 4.251227855682373,
+      "steady_state_error": 1.3678634257633502
+    },
+    {
+      "t_start": 42.00180697441101,
+      "from_target": 0.0,
+      "to_target": 15.0,
+      "step_size": 15.0,
+      "notes": [],
+      "rise_time_s": 0.24873995780944824,
+      "overshoot_pct": 0.391543376924508,
+      "settling_time_s": 0.24873995780944824,
+      "steady_state_error": -1.7138453767219692
+    },
+    {
+      "t_start": 43.000787019729614,
+      "from_target": 15.0,
+      "to_target": -15.0,
+      "step_size": -30.0,
+      "notes": [],
+      "rise_time_s": 0.24993515014648438,
+      "overshoot_pct": 2.022488706509251,
+      "settling_time_s": 0.24993515014648438,
+      "steady_state_error": 4.148804027210959
+    },
+    {
+      "t_start": 44.00036406517029,
+      "from_target": -15.0,
+      "to_target": 0.0,
+      "step_size": 15.0,
+      "notes": [
+        "did not settle within the segment"
+      ],
+      "rise_time_s": 0.2508418560028076,
+      "overshoot_pct": 0.0,
+      "settling_time_s": null,
+      "steady_state_error": -1.3990305825406206
+    },
+    {
+      "t_start": 49.5059859752655,
+      "from_target": 0.0,
+      "to_target": 28.59771211091637,
+      "step_size": 28.59771211091637,
+      "notes": [],
+      "rise_time_s": 0.24897408485412598,
+      "overshoot_pct": 11.04877336025718,
+      "settling_time_s": 0.7489261627197266,
+      "steady_state_error": -4.008842374874
+    },
+    {
+      "t_start": 51.50616002082825,
+      "from_target": 28.59771211091637,
+      "to_target": -1.4022878890836292,
+      "step_size": -30.0,
+      "notes": [],
+      "rise_time_s": 0.24894118309020996,
+      "overshoot_pct": 10.472933604316669,
+      "settling_time_s": 0.7506148815155029,
+      "steady_state_error": 4.035648020293511
+    },
+    {
+      "t_start": 53.505626916885376,
+      "from_target": -1.4022878890836292,
+      "to_target": 0.0,
+      "step_size": 1.4022878890836292,
+      "notes": [
+        "never reached 90% of the step",
+        "did not settle within the segment"
+      ],
+      "rise_time_s": null,
+      "overshoot_pct": 0.0,
+      "settling_time_s": null,
+      "steady_state_error": -1.398907630242088
+    },
+    {
+      "t_start": 57.50704598426819,
+      "from_target": 0.0,
+      "to_target": 28.593839820543796,
+      "step_size": 28.593839820543796,
+      "notes": [],
+      "rise_time_s": 0.25110292434692383,
+      "overshoot_pct": 11.320584526335287,
+      "settling_time_s": 0.75018310546875,
+      "steady_state_error": -4.347803559164422
+    },
+    {
+      "t_start": 59.507022857666016,
+      "from_target": 28.593839820543796,
+      "to_target": -1.4061601794562033,
+      "step_size": -30.0,
+      "notes": [],
+      "rise_time_s": 0.2519712448120117,
+      "overshoot_pct": 10.343299459781964,
+      "settling_time_s": 0.750920295715332,
+      "steady_state_error": 4.569486827961406
+    },
+    {
+      "t_start": 61.50834584236145,
+      "from_target": -1.4061601794562033,
+      "to_target": 0.0,
+      "step_size": 1.4061601794562033,
+      "notes": [
+        "never reached 90% of the step",
+        "did not settle within the segment"
+      ],
+      "rise_time_s": null,
+      "overshoot_pct": 0.0,
+      "settling_time_s": null,
+      "steady_state_error": -1.397241891177823
+    },
+    {
+      "t_start": 65.50784111022949,
+      "from_target": 0.0,
+      "to_target": 28.606574174642756,
+      "step_size": 28.606574174642756,
+      "notes": [],
+      "rise_time_s": 0.25034213066101074,
+      "overshoot_pct": 9.193863860910456,
+      "settling_time_s": 0.7507529258728027,
+      "steady_state_error": -5.015131503929766
+    },
+    {
+      "t_start": 67.50828504562378,
+      "from_target": 28.606574174642756,
+      "to_target": -1.3934258253572436,
+      "step_size": -30.0,
+      "notes": [],
+      "rise_time_s": 0.251051664352417,
+      "overshoot_pct": 7.846533413637258,
+      "settling_time_s": 0.7490808963775635,
+      "steady_state_error": 5.132752371750186
+    },
+    {
+      "t_start": 69.5080189704895,
+      "from_target": -1.3934258253572436,
+      "to_target": 0.0,
+      "step_size": 1.3934258253572436,
+      "notes": [],
+      "rise_time_s": 0.0,
+      "overshoot_pct": 15.38352545794741,
+      "settling_time_s": 2.5016398429870605,
+      "steady_state_error": -0.014499052410845188
+    }
+  ],
+  "segments": [
+    {
+      "t_start": 0.19971990585327148,
+      "target": 0.0,
+      "duration_s": 3.7981300354003906,
+      "rms_error_after_settle": 0.006292481971492552
+    },
+    {
+      "t_start": 4.247678995132446,
+      "target": 15.0,
+      "duration_s": 0.7491540908813477,
+      "rms_error_after_settle": null
+    },
+    {
+      "t_start": 5.24599289894104,
+      "target": -15.0,
+      "duration_s": 0.7517051696777344,
+      "rms_error_after_settle": null
+    },
+    {
+      "t_start": 6.247064113616943,
+      "target": 0.0,
+      "duration_s": 5.251414775848389,
+      "rms_error_after_settle": 3.6698149166521206
+    },
+    {
+      "t_start": 11.749011039733887,
+      "target": 15.0,
+      "duration_s": 0.7495107650756836,
+      "rms_error_after_settle": null
+    },
+    {
+      "t_start": 12.747858047485352,
+      "target": -15.0,
+      "duration_s": 0.7512099742889404,
+      "rms_error_after_settle": null
+    },
+    {
+      "t_start": 13.747736930847168,
+      "target": 0.0,
+      "duration_s": 5.252058029174805,
+      "rms_error_after_settle": 4.683737318277843
+    },
+    {
+      "t_start": 19.25008487701416,
+      "target": 15.0,
+      "duration_s": 0.7493460178375244,
+      "rms_error_after_settle": null
+    },
+    {
+      "t_start": 20.24826192855835,
+      "target": -15.0,
+      "duration_s": 0.750777006149292,
+      "rms_error_after_settle": null
+    },
+    {
+      "t_start": 21.249747037887573,
+      "target": 0.0,
+      "duration_s": 5.250050067901611,
+      "rms_error_after_settle": 0.10627342598585934
+    },
+    {
+      "t_start": 26.749337911605835,
+      "target": 15.0,
+      "duration_s": 0.7512052059173584,
+      "rms_error_after_settle": null
+    },
+    {
+      "t_start": 27.750657081604004,
+      "target": -15.0,
+      "duration_s": 0.7503738403320312,
+      "rms_error_after_settle": null
+    },
+    {
+      "t_start": 28.749928951263428,
+      "target": 0.0,
+      "duration_s": 5.249657869338989,
+      "rms_error_after_settle": 4.176860077904207
+    },
+    {
+      "t_start": 34.25028395652771,
+      "target": 15.0,
+      "duration_s": 0.7493038177490234,
+      "rms_error_after_settle": null
+    },
+    {
+      "t_start": 35.249805212020874,
+      "target": -15.0,
+      "duration_s": 0.7500228881835938,
+      "rms_error_after_settle": null
+    },
+    {
+      "t_start": 36.24909496307373,
+      "target": 0.0,
+      "duration_s": 5.501533031463623,
+      "rms_error_after_settle": 4.371262586538445
+    },
+    {
+      "t_start": 42.00180697441101,
+      "target": 15.0,
+      "duration_s": 0.7482459545135498,
+      "rms_error_after_settle": null
+    },
+    {
+      "t_start": 43.000787019729614,
+      "target": -15.0,
+      "duration_s": 0.7493088245391846,
+      "rms_error_after_settle": null
+    },
+    {
+      "t_start": 44.00036406517029,
+      "target": 0.0,
+      "duration_s": 5.256492853164673,
+      "rms_error_after_settle": 1.3953703293829591
+    },
+    {
+      "t_start": 49.5059859752655,
+      "target": 28.59771211091637,
+      "duration_s": 1.7501399517059326,
+      "rms_error_after_settle": null
+    },
+    {
+      "t_start": 51.50616002082825,
+      "target": -1.4022878890836292,
+      "duration_s": 1.7503941059112549,
+      "rms_error_after_settle": null
+    },
+    {
+      "t_start": 53.505626916885376,
+      "target": 0.0,
+      "duration_s": 3.7516872882843018,
+      "rms_error_after_settle": 1.4001960740132382
+    },
+    {
+      "t_start": 57.50704598426819,
+      "target": 28.593839820543796,
+      "duration_s": 1.7484779357910156,
+      "rms_error_after_settle": null
+    },
+    {
+      "t_start": 59.507022857666016,
+      "target": -1.4061601794562033,
+      "duration_s": 1.7497892379760742,
+      "rms_error_after_settle": null
+    },
+    {
+      "t_start": 61.50834584236145,
+      "target": 0.0,
+      "duration_s": 3.7498559951782227,
+      "rms_error_after_settle": 1.3968403623677343
+    },
+    {
+      "t_start": 65.50784111022949,
+      "target": 28.606574174642756,
+      "duration_s": 1.750823974609375,
+      "rms_error_after_settle": null
+    },
+    {
+      "t_start": 67.50828504562378,
+      "target": -1.3934258253572436,
+      "duration_s": 1.751220941543579,
+      "rms_error_after_settle": null
+    },
+    {
+      "t_start": 69.5080189704895,
+      "target": 0.0,
+      "duration_s": 3.7521889209747314,
+      "rms_error_after_settle": 0.06893857002993534
+    }
+  ],
+  "notes": [
+    "step at t=44.0 s: did not settle within the segment",
+    "step at t=53.5 s: never reached 90% of the step",
+    "step at t=53.5 s: did not settle within the segment",
+    "step at t=61.5 s: never reached 90% of the step",
+    "step at t=61.5 s: did not settle within the segment"
+  ]
+}

@@ -83,12 +83,12 @@ local function add(i, name, default)
 end
 local P_SPD_MAX   = add(1, "SPD_MAX", 0.14)
 local P_SPEED     = add(2, "SPEED", 0.12)
-local P_WP_RADIUS = add(3, "WP_RADIUS", 1.5)
+local P_WP_RADIUS = add(3, "WP_RADIUS", 0.5)
 local P_TURN_P    = add(4, "TURN_P", 1.2)
 local P_TURN_MAX  = add(5, "TURN_MAX", 0.8)
-local P_LOOKAHEAD = add(6, "LOOKAHEAD", 2.0)
+local P_LOOKAHEAD = add(6, "LOOKAHEAD", 1.0)
 local P_SPD_P     = add(7, "SPD_P", 0.5)
-local P_AUTO_FLY  = add(8, "AUTO_FLY", 0)
+local P_AUTO_FLY  = add(8, "AUTO_FLY", 1)
 
 -- ================= CONSTANTS =================
 local ERR, WARN, INFO = 3, 4, 6
@@ -112,6 +112,14 @@ local sw = nil
 local sw_last = nil                -- last switch position, to detect moves
 local auto_target = nil            -- leg position chosen by the script (nil = follow switch)
 local auth_id = arming:get_aux_auth_id()
+
+-- EVO_AUTO_FLY take-off: arm and climb in GUIDED (start_takeoff), then return to
+-- AUTO at the hover item. Arming in AUTO did not start the take-off in SITL.
+local TAKEOFF_ALT_M  = 5           -- must match the TAKEOFF item in the mission
+local takeoff_pending = false      -- legs in FLY and settled: take off next
+local takeoff_hover  = nil         -- mission index of the item after TAKEOFF
+local takeoff_retry  = 0           -- earliest time to retry a refused arm (ms)
+local climbing = false             -- GUIDED take-off in progress
 
 -- ground navigation
 local nav = {
@@ -306,7 +314,9 @@ local function run_auto(loc)
       if mission:get_current_nav_index() ~= nav.idx then mission:set_current_cmd(nav.idx) end
       nav.idx_set = nav.idx
       if P_AUTO_FLY:get() > 0 then
-        say(INFO, "ground leg done: auto take-off")
+        say(INFO, "ground leg done: guided take-off")
+        takeoff_hover = nav.idx + 1
+        takeoff_pending = true
         auto_target = 1.0
       else
         say(INFO, "ground leg done: switch FLY, then ARM")
@@ -472,6 +482,7 @@ function update()
   local sw_want = (sw_pos == 2) and 1.0 or 0.0
   if sw_last ~= nil and sw_pos ~= sw_last and auto_target ~= nil then
     auto_target = nil                                 -- pilot took over
+    takeoff_pending = false                           -- cancel the guided take-off
     nav.arm_at = nil
     say(INFO, "switch moved: pilot in control")
   end
@@ -553,39 +564,53 @@ function update()
     settle_left = settle_left - LOOP_MS
     if settle_left <= 0 then
       say(INFO, "ready to ARM")
-      if auto_target == 1.0 and not armed then
-        nav.arm_at = now_ms() + AUTO_ARM_MS
-        nav.arm_until = nav.arm_at + AUTO_ARM_TRY_MS
-        say(INFO, string.format("auto ARM in %d s", AUTO_ARM_MS // 1000))
+    end
+  end
+
+  -- EVO_AUTO_FLY take-off: once the legs are in FLY and settled, switch to GUIDED,
+  -- arm and start the take-off to TAKEOFF_ALT_M. ArduPilot's pre-arm checks may
+  -- refuse for a few seconds after the legs move, so retry every 2 s.
+  if takeoff_pending and not armed and pos == 1.0 and settle_left <= 0 then
+    if not rc:has_valid_input() then
+      takeoff_pending = false
+      say(WARN, "no RC: auto take-off cancelled")
+    elseif now_ms() >= takeoff_retry then
+      vehicle:set_mode(MODE_GUIDED)
+      if arming:arm() then
+        vehicle:start_takeoff(TAKEOFF_ALT_M)
+        takeoff_pending = false
+        climbing = true
+        say(INFO, "guided take-off to " .. TAKEOFF_ALT_M .. " m")
+      else
+        takeoff_retry = now_ms() + AUTO_ARM_RETRY_MS
+        say(WARN, "guided ARM refused, retrying, see PreArm")
       end
     end
   end
 
-  -- EVO_AUTO_FLY: arm by itself (only in AUTO, legs in FLY, RC present).
-  -- ArduPilot's own pre-arm checks may refuse for a few seconds after the legs
-  -- move (e.g. "Accels inconsistent" while the body still wobbles), so retry
-  -- like a pilot would, for up to AUTO_ARM_TRY_MS.
-  if nav.arm_at and not armed then
-    if vehicle:get_mode() ~= MODE_AUTO or auto_target ~= 1.0 then
-      nav.arm_at = nil
-    elseif now_ms() >= nav.arm_at then
-      if not rc:has_valid_input() then
-        nav.arm_at = nil
-        say(WARN, "no RC: auto take-off cancelled")
-      elseif arming:arm() then
-        nav.arm_at = nil
-      elseif now_ms() >= nav.arm_until then
-        nav.arm_at = nil
-        say(WARN, string.format("auto ARM refused for %d s, see PreArm", AUTO_ARM_TRY_MS // 1000))
-      else
-        if nav.arm_until - now_ms() > AUTO_ARM_TRY_MS - AUTO_ARM_RETRY_MS then
-          say(INFO, "auto ARM: waiting for PreArm checks")
-        end
-        nav.arm_at = now_ms() + AUTO_ARM_RETRY_MS
+  -- climbing: when about 90 % of the target altitude is reached, hand back to AUTO
+  -- at the hover item, so the mission continues (hover, fly, land, drive)
+  if climbing then
+    local d = ahrs:get_relative_position_D_home()    -- NED down, m, relative to home
+    -- read the arm state now: "armed" was taken at the start of this loop, before
+    -- the arm command in this same loop, so it would cancel the climb at once
+    if not arming:is_armed() then
+      climbing = false
+    elseif d == nil then
+      say(WARN, "climb: no altitude from AHRS")
+    else
+      local alt = -d
+      if now_ms() >= nav.next_status then                -- debug: altitude every 2 s
+        say(INFO, string.format("climb: %.1f m (target %d m)", alt, TAKEOFF_ALT_M))
+        nav.next_status = now_ms() + 2000
+      end
+      if alt >= 0.9 * TAKEOFF_ALT_M then
+        climbing = false
+        mission:set_current_cmd(takeoff_hover)
+        vehicle:set_mode(MODE_AUTO)
+        say(INFO, "at altitude: back to AUTO, item " .. takeoff_hover)
       end
     end
-  elseif armed then
-    nav.arm_at = nil
   end
 
   write_hips()

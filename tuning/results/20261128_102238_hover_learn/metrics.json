@@ -1,0 +1,24 @@
+{
+  "summary": {
+    "signal": "altitude",
+    "num_steps": 0,
+    "worst_overshoot_pct": null,
+    "worst_settling_time_s": null,
+    "worst_steady_state_error": null,
+    "worst_hold_rms_error": 0.00322333361101594,
+    "peak_roll_deg": 0.044270995018401656,
+    "peak_pitch_deg": 0.030741971087873285
+  },
+  "steps": [],
+  "segments": [
+    {
+      "t_start": 0.2496030330657959,
+      "target": 5.0,
+      "duration_s": 59.51823401451111,
+      "rms_error_after_settle": 0.00322333361101594
+    }
+  ],
+  "notes": [
+    "no target changes found, so no steps were analysed"
+  ]
+}

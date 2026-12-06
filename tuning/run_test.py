@@ -27,6 +27,7 @@ sys.path.insert(0, str(TUNING_DIR))  # lets `pipeline` and `scenarios` import as
 from pipeline import flight, logs, metrics, plots  # noqa: E402
 from pipeline.connect import connect  # noqa: E402
 from pipeline.params import apply_params, load_params  # noqa: E402
+from pipeline.truth import TruthRecorder  # noqa: E402
 
 # MAVProxy's second UDP output. The script uses this port so it doesn't clash with QGroundControl.
 DEFAULT_CONNECTION = "udp:127.0.0.1:14551"
@@ -46,8 +47,8 @@ def parse_args(argv=None):
                         help="Parameters under test for this run.")
     parser.add_argument("--connection", default=DEFAULT_CONNECTION,
                         help=f"MAVLink connection string (default: {DEFAULT_CONNECTION}).")
-    parser.add_argument("--scenario", default="hover_step",
-                        help="Scenario module name in tuning/scenarios/ (default: hover_step).")
+    parser.add_argument("--scenario", default="angle_doublet",
+                        help="Scenario module name in tuning/scenarios/ (default: hover_learn).")
     parser.add_argument("--results", type=Path, default=DEFAULT_RESULTS,
                         help="Folder where each run's results are saved.")
     parser.add_argument("--log-dir", type=Path, default=logs.DEFAULT_LOG_DIR,
@@ -124,6 +125,10 @@ def main(argv=None):
     (run_dir / "params_applied.json").write_text(json.dumps(
         {"baseline": applied_baseline, "tuning": applied_tuning}, indent=2))
 
+    # True position and attitude from Gazebo, recorded for the whole scenario.
+    truth = TruthRecorder(run_dir / "truth.csv")
+    truth.start()
+
     print(f"Running scenario '{args.scenario}'...")
     start = time.time()
     try:
@@ -134,6 +139,14 @@ def main(argv=None):
         (run_dir / "run_info.json").write_text(json.dumps(run_info, indent=2))
         print(f"Scenario failed: {exc}", file=sys.stderr)
         return 1
+    finally:
+        truth_rows = truth.stop()
+        run_info["truth_rows"] = truth_rows
+        if truth.error:
+            run_info["truth_error"] = truth.error
+            print(f"Truth not recorded: {truth.error}")
+        else:
+            print(f"Truth recorded: {truth_rows} samples in truth.csv")
     run_info["duration_s"] = round(time.time() - start, 1)
 
     save_samples_csv(samples, run_dir / "samples.csv")
