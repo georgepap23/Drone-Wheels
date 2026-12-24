@@ -1,0 +1,67 @@
+# Evo-Borne SITL: the LD06 lidar as 6 sector rangefinders -> ArduPilot proximity map.
+#
+# The Gazebo model (ld06_sector1..6) sends 6 distances (the minimum of each 45 deg sector)
+# through the ArduPilot plugin (rng_1..6). ArduPilot sees them as rangefinders
+# RNGFND1..6 (type 100 = SITL) and PRX1_TYPE 4 builds its 8-sector proximity map from
+# them, using each rangefinder's orientation (x45 deg clockwise from the front).
+#
+# Use it with:  ./sitl_copter.sh --add-param-file=$PWD/params/evo_borne_lidar_sitl.parm
+# (a reboot is needed once if you load it from MAVProxy instead: param load ..., reboot)
+#
+# REAL vehicle: this file is NOT used. The real LD06 is read by ArduPilot's own driver:
+#   SERIAL<n>_PROTOCOL 11 (Lidar360), SERIAL<n>_BAUD 230, PRX1_TYPE 16 (LD06),
+#   PRX1_ORIENT 0 (on top) or 1 (upside down). See ardupilot.org/copter/docs/common-ld06.html
+
+# rng_1 front
+RNGFND1_TYPE     100
+RNGFND1_ORIENT   0
+RNGFND1_MIN     0.02
+RNGFND1_MAX     12
+# rng_2 front-right
+RNGFND2_TYPE     100
+RNGFND2_ORIENT   1
+RNGFND2_MIN     0.02
+RNGFND2_MAX     12
+# rng_3 right
+RNGFND3_TYPE     100
+RNGFND3_ORIENT   2
+RNGFND3_MIN     0.02
+RNGFND3_MAX     12
+# rng_4 back
+RNGFND4_TYPE     100
+RNGFND4_ORIENT   4
+RNGFND4_MIN     0.02
+RNGFND4_MAX     12
+# rng_5 left
+RNGFND5_TYPE     100
+RNGFND5_ORIENT   6
+RNGFND5_MIN     0.02
+RNGFND5_MAX     12
+# rng_6 front-left
+RNGFND6_TYPE     100
+RNGFND6_ORIENT   7
+RNGFND6_MIN     0.02
+RNGFND6_MAX     12
+
+PRX1_TYPE        4
+PRX1_ORIENT      0
+
+# Don't print the "PreArm: EVO: not in FLY position" warning every few seconds while
+# the legs are folded (wheel mode). The check still blocks arming, and the message is
+# shown once when you actually try to arm.
+ARMING_OPTIONS   1
+
+# Log while disarmed: driving on the wheels is always disarmed, so without this
+# there is no log of DRIVE runs (needed to debug evo_avoid.lua, message EAV).
+LOG_DISARMED     1
+
+# Lua instruction budget per script run (default 10000). evo_avoid.lua's heading
+# search needs more; without it ArduPilot kills the script ("exceeded time limit").
+SCR_VM_I_COUNT   100000
+
+# SITL start position = the Gazebo world origin (spherical_coordinates in
+# sim/worlds/evo_borne_runway.sdf). evo_borne_copter.parm has these rounded
+# (-35.3633, 149.165), which puts ArduPilot's home 4.3 m S and 22 m W of the
+# world origin, so waypoints don't line up with the obstacles.
+SIM_OPOS_LAT     -35.363262
+SIM_OPOS_LNG     149.165237

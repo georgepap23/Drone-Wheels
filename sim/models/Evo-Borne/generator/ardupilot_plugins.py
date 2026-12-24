@@ -29,6 +29,60 @@ IMU_XML = f"""      <sensor name="imu_sensor" type="imu">
         </imu>
       </sensor>"""
 
+# ---------------- LiDAR: LDROBOT LD06 (360 deg, DTOF) ----------------
+# Datasheet (LDROBOT LD06): range 0.02-12 m (70 % target), scan 10 Hz typical (5-13),
+# 4500 Hz sampling -> 450 points/rev, angular resolution 1 deg (typ), ranging accuracy
+# 30 mm typ / 45 mm max, 905 nm, 42 g, 38.6 x 38.6 x 33.3 mm, UART 230400 8N1.
+# (The real one numbers its angle clockwise from the front; Gazebo scans counter-
+#  clockwise. Only the direction of the array differs, not what it sees.)
+#
+# Two kinds of sensor, both on the chassis, scanning a horizontal plane:
+#  1. "ld06"   full 360 deg scan, 450 samples, 10 Hz  -> Gazebo topic /evo/ld06/scan
+#              (what the real sensor sends; look at it with: gz topic -e -t /evo/ld06/scan)
+#  2. "sector" six 45 deg sectors for ArduPilot. The ArduPilot plugin only reads the MINIMUM
+#              of each scan message and sends up to 6 of them (rng_1..6), which ArduPilot sees
+#              as rangefinders RNGFND1..6. With PRX1_TYPE 4 it builds its proximity map from
+#              them: 45 deg sectors, the same 8-sector map the real LD06 driver builds.
+#              Sectors: front, front-right, right, back, left, front-left (the two rear
+#              diagonals are missing: the plugin has only 6 range slots).
+# Mount: top of the chassis, centred. The chassis mesh top is at z = +34.6 mm; the beam
+# plane is put 22 mm above it (about 2/3 of the 33 mm height of the sensor).
+# Model forward = -Y, left = +X. Clockwise (seen from above) is negative yaw, so a sector
+# that looks theta deg clockwise from the front has sensor yaw = -90 - theta.
+import math as _math
+LIDAR_Z = 0.0346 + 0.022
+LIDAR_ON = True
+SECTOR_ORIENT = [0, 1, 2, 4, 6, 7]        # ArduPilot ROTATION_YAW_* of RNGFND1..6 (x45 deg)
+
+def _lidar_sensor(name, topic, yaw_deg, fov_deg, samples, visualize=False):
+    half = _math.radians(fov_deg) / 2
+    return f"""      <sensor name="{name}" type="gpu_lidar">
+        <pose degrees="true">0 0 {LIDAR_Z:.4f} 0 0 {yaw_deg}</pose>
+        <topic>{topic}</topic>
+        <update_rate>10</update_rate>
+        <always_on>1</always_on>
+        <visualize>{"true" if visualize else "false"}</visualize>
+        <lidar>
+          <scan>
+            <horizontal><samples>{samples}</samples><resolution>1</resolution><min_angle>{-half:.5f}</min_angle><max_angle>{half:.5f}</max_angle></horizontal>
+            <vertical><samples>1</samples><resolution>1</resolution><min_angle>0</min_angle><max_angle>0</max_angle></vertical>
+          </scan>
+          <range><min>0.02</min><max>12.0</max><resolution>0.015</resolution></range>
+          <noise><type>gaussian</type><mean>0</mean><stddev>0.03</stddev></noise>
+        </lidar>
+      </sensor>"""
+
+if LIDAR_ON:
+    LIDAR_XML = _lidar_sensor("ld06", "/evo/ld06/scan", -90, 360, 450, True) + "\n" + "\n".join(
+        _lidar_sensor(f"ld06_sector{i + 1}", f"/evo/ld06/sector{i + 1}", -90 - o * 45, 45, 12)
+        for i, o in enumerate(SECTOR_ORIENT))
+    RANGE_PLUGIN_XML = "\n".join(
+        f"""      <sensor><type>lidar</type><index>{i + 1}</index><topic>/evo/ld06/sector{i + 1}</topic></sensor>"""
+        for i in range(len(SECTOR_ORIENT)))
+else:
+    LIDAR_XML = ""
+    RANGE_PLUGIN_XML = ""
+
 # ---------------- Propeller thrust: EMAX ECO II 2207 1900KV + Gemfan 51466 (5.1", 3-blade) ----
 # Calibration targets (ESTIMATES - replace with a thrust-stand table):
 #   max thrust 2020 g per motor (vendor, 6S), at ~29,000 rpm (3037 rad/s)
@@ -179,5 +233,6 @@ PLUGINS_XML = "\n    <!-- ===== propeller thrust: 3 LiftDrag blades per rotor ==
       <modelXYZToAirplaneXForwardZDown degrees="true">0 0 0 180 0 -90</modelXYZToAirplaneXForwardZDown>
       <gazeboXYZToNED degrees="true">0 0 0 180 0 90</gazeboXYZToNED>
       <imuName>imu_sensor</imuName>
+{RANGE_PLUGIN_XML}
 """ + "\n".join(ctrl_xml) + """
     </plugin>"""

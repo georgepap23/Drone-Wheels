@@ -217,6 +217,7 @@ sdf = f"""<?xml version="1.0"?>
         {mesh_geom("chassis_only.stl")}
       </collision>
 {IMU_XML}
+{LIDAR_XML}
     </link>
 {corners_xml}
 {PLUGINS_XML}

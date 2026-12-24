@@ -31,6 +31,111 @@
           </linear_acceleration>
         </imu>
       </sensor>
+      <sensor name="ld06" type="gpu_lidar">
+        <pose degrees="true">0 0 0.0566 0 0 -90</pose>
+        <topic>/evo/ld06/scan</topic>
+        <update_rate>10</update_rate>
+        <always_on>1</always_on>
+        <visualize>true</visualize>
+        <lidar>
+          <scan>
+            <horizontal><samples>450</samples><resolution>1</resolution><min_angle>-3.14159</min_angle><max_angle>3.14159</max_angle></horizontal>
+            <vertical><samples>1</samples><resolution>1</resolution><min_angle>0</min_angle><max_angle>0</max_angle></vertical>
+          </scan>
+          <range><min>0.02</min><max>12.0</max><resolution>0.015</resolution></range>
+          <noise><type>gaussian</type><mean>0</mean><stddev>0.03</stddev></noise>
+        </lidar>
+      </sensor>
+      <sensor name="ld06_sector1" type="gpu_lidar">
+        <pose degrees="true">0 0 0.0566 0 0 -90</pose>
+        <topic>/evo/ld06/sector1</topic>
+        <update_rate>10</update_rate>
+        <always_on>1</always_on>
+        <visualize>false</visualize>
+        <lidar>
+          <scan>
+            <horizontal><samples>12</samples><resolution>1</resolution><min_angle>-0.39270</min_angle><max_angle>0.39270</max_angle></horizontal>
+            <vertical><samples>1</samples><resolution>1</resolution><min_angle>0</min_angle><max_angle>0</max_angle></vertical>
+          </scan>
+          <range><min>0.02</min><max>12.0</max><resolution>0.015</resolution></range>
+          <noise><type>gaussian</type><mean>0</mean><stddev>0.03</stddev></noise>
+        </lidar>
+      </sensor>
+      <sensor name="ld06_sector2" type="gpu_lidar">
+        <pose degrees="true">0 0 0.0566 0 0 -135</pose>
+        <topic>/evo/ld06/sector2</topic>
+        <update_rate>10</update_rate>
+        <always_on>1</always_on>
+        <visualize>false</visualize>
+        <lidar>
+          <scan>
+            <horizontal><samples>12</samples><resolution>1</resolution><min_angle>-0.39270</min_angle><max_angle>0.39270</max_angle></horizontal>
+            <vertical><samples>1</samples><resolution>1</resolution><min_angle>0</min_angle><max_angle>0</max_angle></vertical>
+          </scan>
+          <range><min>0.02</min><max>12.0</max><resolution>0.015</resolution></range>
+          <noise><type>gaussian</type><mean>0</mean><stddev>0.03</stddev></noise>
+        </lidar>
+      </sensor>
+      <sensor name="ld06_sector3" type="gpu_lidar">
+        <pose degrees="true">0 0 0.0566 0 0 -180</pose>
+        <topic>/evo/ld06/sector3</topic>
+        <update_rate>10</update_rate>
+        <always_on>1</always_on>
+        <visualize>false</visualize>
+        <lidar>
+          <scan>
+            <horizontal><samples>12</samples><resolution>1</resolution><min_angle>-0.39270</min_angle><max_angle>0.39270</max_angle></horizontal>
+            <vertical><samples>1</samples><resolution>1</resolution><min_angle>0</min_angle><max_angle>0</max_angle></vertical>
+          </scan>
+          <range><min>0.02</min><max>12.0</max><resolution>0.015</resolution></range>
+          <noise><type>gaussian</type><mean>0</mean><stddev>0.03</stddev></noise>
+        </lidar>
+      </sensor>
+      <sensor name="ld06_sector4" type="gpu_lidar">
+        <pose degrees="true">0 0 0.0566 0 0 -270</pose>
+        <topic>/evo/ld06/sector4</topic>
+        <update_rate>10</update_rate>
+        <always_on>1</always_on>
+        <visualize>false</visualize>
+        <lidar>
+          <scan>
+            <horizontal><samples>12</samples><resolution>1</resolution><min_angle>-0.39270</min_angle><max_angle>0.39270</max_angle></horizontal>
+            <vertical><samples>1</samples><resolution>1</resolution><min_angle>0</min_angle><max_angle>0</max_angle></vertical>
+          </scan>
+          <range><min>0.02</min><max>12.0</max><resolution>0.015</resolution></range>
+          <noise><type>gaussian</type><mean>0</mean><stddev>0.03</stddev></noise>
+        </lidar>
+      </sensor>
+      <sensor name="ld06_sector5" type="gpu_lidar">
+        <pose degrees="true">0 0 0.0566 0 0 -360</pose>
+        <topic>/evo/ld06/sector5</topic>
+        <update_rate>10</update_rate>
+        <always_on>1</always_on>
+        <visualize>false</visualize>
+        <lidar>
+          <scan>
+            <horizontal><samples>12</samples><resolution>1</resolution><min_angle>-0.39270</min_angle><max_angle>0.39270</max_angle></horizontal>
+            <vertical><samples>1</samples><resolution>1</resolution><min_angle>0</min_angle><max_angle>0</max_angle></vertical>
+          </scan>
+          <range><min>0.02</min><max>12.0</max><resolution>0.015</resolution></range>
+          <noise><type>gaussian</type><mean>0</mean><stddev>0.03</stddev></noise>
+        </lidar>
+      </sensor>
+      <sensor name="ld06_sector6" type="gpu_lidar">
+        <pose degrees="true">0 0 0.0566 0 0 -405</pose>
+        <topic>/evo/ld06/sector6</topic>
+        <update_rate>10</update_rate>
+        <always_on>1</always_on>
+        <visualize>false</visualize>
+        <lidar>
+          <scan>
+            <horizontal><samples>12</samples><resolution>1</resolution><min_angle>-0.39270</min_angle><max_angle>0.39270</max_angle></horizontal>
+            <vertical><samples>1</samples><resolution>1</resolution><min_angle>0</min_angle><max_angle>0</max_angle></vertical>
+          </scan>
+          <range><min>0.02</min><max>12.0</max><resolution>0.015</resolution></range>
+          <noise><type>gaussian</type><mean>0</mean><stddev>0.03</stddev></noise>
+        </lidar>
+      </sensor>
     </link>
 
     <!-- ============ front_left ============ -->
@@ -80,8 +185,8 @@
         <pose>0.00000 0.00000 0.00765 0 0 0</pose>
         <mass>0.03915</mass>
         <inertia>
-          <ixx>5.6814e-06</ixx><ixy>0</ixy><ixz>0</ixz>
-          <iyy>5.6814e-06</iyy><iyz>0</iyz><izz>5.3132e-06</izz>
+          <ixx>5.6813e-06</ixx><ixy>0.0000e+00</ixy><ixz>0.0000e+00</ixz>
+          <iyy>5.6813e-06</iyy><iyz>0.0000e+00</iyz><izz>5.3132e-06</izz>
         </inertia>
       </inertial>
       <visual name="front_left_rotor_visual_0">
@@ -212,8 +317,8 @@
         <pose>0.00000 0.00000 0.00765 0 0 0</pose>
         <mass>0.03915</mass>
         <inertia>
-          <ixx>5.6814e-06</ixx><ixy>0</ixy><ixz>0</ixz>
-          <iyy>5.6814e-06</iyy><iyz>0</iyz><izz>5.3132e-06</izz>
+          <ixx>5.6813e-06</ixx><ixy>0.0000e+00</ixy><ixz>0.0000e+00</ixz>
+          <iyy>5.6813e-06</iyy><iyz>0.0000e+00</iyz><izz>5.3132e-06</izz>
         </inertia>
       </inertial>
       <visual name="rear_left_rotor_visual_0">
@@ -344,8 +449,8 @@
         <pose>0.00000 0.00000 0.00765 0 0 0</pose>
         <mass>0.03915</mass>
         <inertia>
-          <ixx>5.6814e-06</ixx><ixy>0</ixy><ixz>0</ixz>
-          <iyy>5.6814e-06</iyy><iyz>0</iyz><izz>5.3132e-06</izz>
+          <ixx>5.6813e-06</ixx><ixy>0.0000e+00</ixy><ixz>0.0000e+00</ixz>
+          <iyy>5.6813e-06</iyy><iyz>0.0000e+00</iyz><izz>5.3132e-06</izz>
         </inertia>
       </inertial>
       <visual name="rear_right_rotor_visual_0">
@@ -476,8 +581,8 @@
         <pose>0.00000 0.00000 0.00765 0 0 0</pose>
         <mass>0.03915</mass>
         <inertia>
-          <ixx>5.6814e-06</ixx><ixy>0</ixy><ixz>0</ixz>
-          <iyy>5.6814e-06</iyy><iyz>0</iyz><izz>5.3132e-06</izz>
+          <ixx>5.6813e-06</ixx><ixy>0.0000e+00</ixy><ixz>0.0000e+00</ixz>
+          <iyy>5.6813e-06</iyy><iyz>0.0000e+00</iyz><izz>5.3132e-06</izz>
         </inertia>
       </inertial>
       <visual name="front_right_rotor_visual_0">
@@ -709,6 +814,12 @@
       <modelXYZToAirplaneXForwardZDown degrees="true">0 0 0 180 0 -90</modelXYZToAirplaneXForwardZDown>
       <gazeboXYZToNED degrees="true">0 0 0 180 0 90</gazeboXYZToNED>
       <imuName>imu_sensor</imuName>
+      <sensor><type>lidar</type><index>1</index><topic>/evo/ld06/sector1</topic></sensor>
+      <sensor><type>lidar</type><index>2</index><topic>/evo/ld06/sector2</topic></sensor>
+      <sensor><type>lidar</type><index>3</index><topic>/evo/ld06/sector3</topic></sensor>
+      <sensor><type>lidar</type><index>4</index><topic>/evo/ld06/sector4</topic></sensor>
+      <sensor><type>lidar</type><index>5</index><topic>/evo/ld06/sector5</topic></sensor>
+      <sensor><type>lidar</type><index>6</index><topic>/evo/ld06/sector6</topic></sensor>
       <!-- SERVO1 = Motor 1: front_right (CCW) -->
       <control channel="0">
         <jointName>front_right_rotor_joint</jointName>
