@@ -184,6 +184,20 @@ local function stick(chan, reverse)
   return clamp(x, -1, 1)
 end
 
+-- Leg request from evo_land.lua through the parameter ELD_FOLD (nil = none).
+-- The parameter only exists once that script runs, so look it up lazily.
+local P_FOLD = Parameter()
+local fold_found = false
+local function fold_request()
+  if not fold_found then
+    fold_found = P_FOLD:init("ELD_FOLD")
+    if not fold_found then return nil end
+  end
+  local v = P_FOLD:get()
+  if v == nil or v < 0 then return nil end
+  return clamp(v, 0.0, 1.0)
+end
+
 local function update_arming()
   if not auth_id then return end
   if pos >= 1.0 and target >= 1.0 and settle_left <= 0 then
@@ -528,7 +542,14 @@ function update()
     end
   end
 
-  if not need_drive and want ~= target then
+  -- evo_land.lua (experimental) may take the legs while flying: ELD_FOLD >= 0
+  -- is the wanted leg position (1 = FLY .. 0 = DRIVE), -1 = no request.
+  local ov = fold_request()
+  if ov ~= nil then
+    pos, target = ov, ov
+    armed_warned = false
+    if ov == 0.0 then auto_target = 0.0 end   -- stay in DRIVE after the landing, like "landed: folding"
+  elseif not need_drive and want ~= target then
     if armed then
       if not armed_warned then
         say(ERR, "DISARM first! request ignored")
