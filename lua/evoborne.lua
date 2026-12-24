@@ -198,6 +198,42 @@ local function fold_request()
   return clamp(v, 0.0, 1.0)
 end
 
+-- Obstacle avoidance by evo_avoid.lua (parameters EAV_*, only exist when it runs).
+-- We publish the target direction (EAV_GOAL deg, + = right of the nose), the
+-- distance (EAV_GDIST) and a counter (EAV_GBEAT); it answers with EAV_ACT
+-- (1 = steer to EAV_HDG deg instead), EAV_SPD (speed scale 0..1, < 0 = back up
+-- at that wheel command). Ignored unless its counter EAV_BEAT keeps changing.
+local AV = { "GOAL", "GDIST", "GBEAT", "ACT", "HDG", "SPD", "BEAT" }
+local P_AV = {}
+local av_found, av_gbeat, av_beat, av_beat_ms = false, 0, nil, 0
+local av_dead_said = false
+local function avoid_request(err, dist)
+  if not av_found then
+    av_found = true
+    for _, n in ipairs(AV) do
+      P_AV[n] = Parameter()
+      if not P_AV[n]:init("EAV_" .. n) then av_found = false end
+    end
+    if not av_found then return err, 1.0 end
+  end
+  av_gbeat = (av_gbeat + 1) % 10000
+  P_AV.GOAL:set(math.deg(err))
+  P_AV.GDIST:set(dist)
+  P_AV.GBEAT:set(av_gbeat)
+  local b = P_AV.BEAT:get()
+  if b ~= av_beat then av_beat, av_beat_ms = b, now_ms() end
+  if now_ms() - av_beat_ms > 500 then                       -- evo_avoid.lua died: stop, don't drive blind
+    if not av_dead_said then say(WARN, "avoidance script stopped: wheels stopped"); av_dead_said = true end
+    return err, 0.0
+  end
+  av_dead_said = false
+  local spd = clamp(P_AV.SPD:get() or 1.0, -1.0, 1.0)
+  if (P_AV.ACT:get() or 0) > 0 then
+    return wrap_pi(math.rad(P_AV.HDG:get() or 0)), spd
+  end
+  return err, spd
+end
+
 local function update_arming()
   if not auth_id then return end
   if pos >= 1.0 and target >= 1.0 and settle_left <= 0 then
@@ -243,6 +279,15 @@ local function drive_to(loc, tgt, origin, speed, stop_at)
 
   local yaw = get_yaw()
   local err = wrap_pi(bearing - yaw)
+
+  -- obstacle avoidance (evo_avoid.lua): may replace the heading, slow down or back up
+  local av_spd
+  err, av_spd = avoid_request(err, dist)
+  if av_spd < 0 then
+    set_wheels(av_spd, av_spd)                                 -- back up straight
+    return false, dist
+  end
+
   local turn_max = P_TURN_MAX:get()
   local turn = clamp(P_TURN_P:get() * err, -turn_max, turn_max)
 
@@ -250,6 +295,7 @@ local function drive_to(loc, tgt, origin, speed, stop_at)
   local v = speed
   if math.abs(err) > math.rad(45) then v = v * 0.3 end
   if stop_at then v = math.min(v, math.max(0.3 * speed, 0.5 * dist)) end
+  v = v * av_spd
 
   local spd_max = math.max(P_SPD_MAX:get(), 0.01)
   local gs = ahrs:groundspeed_vector()
