@@ -53,7 +53,14 @@ SERVO15_FUNCTION 96
 SERVO16_FUNCTION 97
 SERVO17_FUNCTION 98
 SERVO18_FUNCTION 99
-# TRIM 0 so a timed-out value reads 0 (evo_hw.lua then holds the legs and stops the wheels)
+# TRIM and MIN 0 so a timed-out value reads 0 (evo_hw.lua then holds the legs and stops
+# the wheels). MIN must not be above TRIM, or ArduPilot refuses to arm.
+SERVO13_MIN 0
+SERVO14_MIN 0
+SERVO15_MIN 0
+SERVO16_MIN 0
+SERVO17_MIN 0
+SERVO18_MIN 0
 SERVO13_TRIM 0
 SERVO14_TRIM 0
 SERVO15_TRIM 0
