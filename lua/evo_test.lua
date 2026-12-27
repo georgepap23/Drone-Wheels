@@ -12,6 +12,8 @@
 --               (M7/M8); EVT_DIR 1 = forward, 0 = reverse; EVT_DUTY % (max 30)
 --               for EVT_TIME s
 --   EVT_TEST 4  solenoid MOSFET (M9) on for EVT_TIME s
+--   EVT_TEST 5  move all servos that answer together (one broadcast SYNC WRITE) to
+--               EVT_POS for EVT_TIME s, then back: checks that they move at the same time
 -- A timed test sets EVT_GO back to 0 when it ends: set it to 1 again to repeat.
 -- Setting EVT_GO to 0 stops everything at once.
 -- Motion needs a valid RC link and the RC switch (RCx_OPTION 300) LOW, unless
@@ -41,7 +43,8 @@ local OUT_TIMEOUT_MS = 200
 local MAX_DUTY, MAX_TIME = 30, 5
 local MOVE_SPEED, MOVE_ACC = 300, 20         -- slow test move: steps/s, x100 steps/s^2
 local IDS = { 1, 2, 3, 4 }
-local INST_PING, INST_READ, INST_WRITE = 0x01, 0x02, 0x03
+local INST_PING, INST_READ, INST_WRITE, INST_SYNC_WRITE = 0x01, 0x02, 0x03, 0x83
+local BROADCAST = 0xFE
 local REG_TORQUE, REG_ACC, REG_PRESENT_POS = 40, 41, 56
 local OUT_WHEEL = { { 100, 101 }, { 102, 103 } }   -- {A, B} for left and right
 local OUT_SOL = 104
@@ -145,6 +148,24 @@ local function goal(id, pos)
   send(id, INST_WRITE, { REG_ACC, MOVE_ACC, pos & 0xFF, pos >> 8, 0, 0, MOVE_SPEED & 0xFF, MOVE_SPEED >> 8 })
 end
 
+-- One broadcast SYNC WRITE: every listed servo starts its move at the same time.
+-- goals[id] = target position for that servo.
+local function sync_goal(ids, goals)
+  local p = { REG_ACC, 7 }
+  for _, id in ipairs(ids) do
+    local g = math.floor(clamp(goals[id], 0, 4095))
+    for _, b in ipairs({ id, MOVE_ACC, g & 0xFF, g >> 8, 0, 0, MOVE_SPEED & 0xFF, MOVE_SPEED >> 8 }) do
+      p[#p + 1] = b
+    end
+  end
+  send(BROADCAST, INST_SYNC_WRITE, p)
+end
+
+-- The bus is half-duplex and every write gets a reply. Requests therefore go out one
+-- per loop (20 ms), in queue order. A reply always finishes before the next request.
+local txq = {}
+local function queue(f) txq[#txq + 1] = f end
+
 -- ================= SAFETY =================
 local sw = nil
 local function motion_ok()
@@ -172,11 +193,11 @@ end
 
 local function begin(test)
   local t = now_ms()
-  if test < 1 or test > 4 then return stop_test("set EVT_TEST to 1-4 first") end
+  if test < 1 or test > 5 then return stop_test("set EVT_TEST to 1-5 first") end
   if test == 1 then
     if not port_ok then return stop_test("no bus port") end
-    for _, id in ipairs(IDS) do servo[id].pinged = false; send(id, INST_PING, {}) end
-    act = { kind = "ping", t0 = t, test = test }
+    for _, id in ipairs(IDS) do servo[id].pinged = false end
+    act = { kind = "ping", t0 = t, test = test, n = 0 }
     return
   end
   local ok, why = motion_ok()
@@ -197,9 +218,19 @@ local function begin(test)
             pwm = round(full_pulse() * duty / 100) }
     say(INFO, string.format("wheels side %d, %s, %.0f %%, %.1f s",
       side, fwd and "forward" or "reverse", duty, time_s))
-  else
+  elseif test == 4 then
     act = { kind = "sol", t0 = t, test = test, time = time_s }
     say(INFO, string.format("solenoid on for %.1f s", time_s))
+  else
+    if not port_ok then return stop_test("no bus port") end
+    local ids, back = {}, {}
+    for _, id in ipairs(IDS) do
+      if servo[id].pos then ids[#ids + 1] = id; back[id] = servo[id].pos end
+    end
+    if #ids < 2 then return stop_test("need 2 servos with a position (ping first)") end
+    act = { kind = "sync", t0 = t, test = test, time = time_s, ids = ids, back = back,
+            goal = math.floor(clamp(P_POS:get(), 0, 4095)), phase = 0 }
+    say(INFO, string.format("%d servos together -> %d for %.1f s", #ids, act.goal, time_s))
   end
 end
 
@@ -208,7 +239,15 @@ local function run_action(t, want)
   local a = act
   local el = t - a.t0
   if a.kind == "ping" then
-    if el >= 500 then
+    -- one PING per 60 ms slot: a reply must finish before the next request goes out
+    -- (the bus is half-duplex, so overlapping requests and replies corrupt each other)
+    local slot = math.floor(el / 60)
+    if slot > a.n and a.n < #IDS then
+      a.n = a.n + 1
+      local id = IDS[a.n]
+      queue(function() send(id, INST_PING, {}) end)
+    end
+    if a.n >= #IDS and el >= #IDS * 60 + 60 then
       for _, id in ipairs(IDS) do
         local s = servo[id]
         if s.pinged then
@@ -222,16 +261,38 @@ local function run_action(t, want)
   elseif a.kind == "move" then
     if not port_ok then return finish("no bus port") end
     if a.phase == 0 then
-      send(a.id, INST_WRITE, { REG_TORQUE, 1 })
-      goal(a.id, a.goal)
+      local id, g = a.id, a.goal
+      queue(function() send(id, INST_WRITE, { REG_TORQUE, 1 }) end)
+      queue(function() goal(id, g) end)
       a.phase = 1
       say(INFO, string.format("servo %d -> %d", a.id, a.goal))
     elseif a.phase == 1 and el >= a.time * 1000 then
-      goal(a.id, a.back)
+      local id, b = a.id, a.back
+      queue(function() goal(id, b) end)
       a.phase = 2
       say(INFO, string.format("servo %d -> back to %d", a.id, a.back))
     elseif a.phase == 2 and el >= a.time * 1000 + 1500 then
       finish(string.format("servo %d done, now at %s", a.id, tostring(servo[a.id].pos)))
+    end
+  elseif a.kind == "sync" then
+    if a.phase == 0 then
+      for _, id in ipairs(a.ids) do
+        queue(function() send(id, INST_WRITE, { REG_TORQUE, 1 }) end)
+      end
+      local goals = {}
+      for _, id in ipairs(a.ids) do goals[id] = a.goal end
+      local ids = a.ids
+      queue(function() sync_goal(ids, goals) end)
+      a.phase = 1
+    elseif a.phase == 1 and el >= a.time * 1000 then
+      local ids, back = a.ids, a.back
+      queue(function() sync_goal(ids, back) end)
+      a.phase = 2
+      say(INFO, "all servos back")
+    elseif a.phase == 2 and el >= a.time * 1000 + 1500 then
+      local parts = {}
+      for _, id in ipairs(a.ids) do parts[#parts + 1] = string.format("%d:%s", id, tostring(servo[id].pos)) end
+      finish("sync done, positions " .. table.concat(parts, " "))
     end
   elseif a.kind == "wheel" then
     if el < a.time * 1000 then
@@ -255,12 +316,7 @@ local function step()
   if not sw then sw = rc:find_channel_for_option(300) end
   if auth_id then arming:set_aux_auth_failed(auth_id, "EVT: test script, ARM blocked") end
 
-  if port_ok then
-    read_bus()
-    -- keep the positions fresh: one READ per loop, round robin over the four servos
-    local id = IDS[(math.floor(t / LOOP_MS) % 4) + 1]
-    send(id, INST_READ, { REG_PRESENT_POS, 6 })
-  end
+  if port_ok then read_bus() end
 
   local test = math.floor(P_TEST:get())
   if act and (P_GO:get() < 1 or act.test ~= test) then
@@ -277,6 +333,17 @@ local function step()
     if not ok then stop_test("stopped: " .. why) end
   end
   if act then run_action(t, want) end
+
+  -- one bus request per loop: a queued write first, otherwise a position read
+  if port_ok then
+    if #txq > 0 then
+      local f = table.remove(txq, 1)
+      f()
+    elseif not (act and act.kind == "ping") then
+      local id = IDS[(math.floor(t / LOOP_MS) % 4) + 1]
+      send(id, INST_READ, { REG_PRESENT_POS, 6 })
+    end
+  end
 
   for _, f in ipairs(ALL_OUT) do out(f, want[f] or 0) end
 end
