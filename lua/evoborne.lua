@@ -88,7 +88,7 @@ local P_TURN_P    = add(4, "TURN_P", 1.2)
 local P_TURN_MAX  = add(5, "TURN_MAX", 0.8)
 local P_LOOKAHEAD = add(6, "LOOKAHEAD", 1.0)
 local P_SPD_P     = add(7, "SPD_P", 0.5)
-local P_AUTO_FLY  = add(8, "AUTO_FLY", 1)
+local P_AUTO_FLY  = add(8, "AUTO_FLY", 0)     -- 0 for the first real tests: pilot flies from the switch
 
 -- ================= CONSTANTS =================
 local ERR, WARN, INFO = 3, 4, 6
@@ -140,6 +140,8 @@ local nav = {
   resume_idx = nil,      -- AUTO: continue the ground leg here after a landing
 }
 local tick = 0
+local manual_ready = false         -- MANUAL: sticks were centred since entering the mode
+local manual_wait_said = false
 
 local function say(sev, msg) gcs:send_text(sev, "EVO: " .. msg) end
 
@@ -163,16 +165,25 @@ local function get_yaw()
   return ahrs:get_yaw()
 end
 
+-- Outputs expire after OUT_TIMEOUT_MS: if this script stops, the hips and wheels
+-- fall back to SERVOx_TRIM (0 on the real FC), so evo_hw.lua holds the legs and
+-- stops the wheels instead of repeating the last command.
+local OUT_TIMEOUT_MS = 200
+local function set_fn(func, pwm)
+  local ch = SRV_Channels:find_channel(func)
+  if ch then SRV_Channels:set_output_pwm_chan_timeout(ch, pwm, OUT_TIMEOUT_MS) end
+end
+
 local function write_hips()
   for _, h in ipairs(HIPS) do
-    SRV_Channels:set_output_pwm(h[2], lerp(h[3], h[4], pos))
+    set_fn(h[2], lerp(h[3], h[4], pos))
   end
 end
 
 local function set_wheels(left, right)
   local m = math.max(1, math.abs(left), math.abs(right))
-  SRV_Channels:set_output_pwm(FUNC_WHEEL_L, lerp(1500, 2000, left / m))
-  SRV_Channels:set_output_pwm(FUNC_WHEEL_R, lerp(1500, 2000, right / m))
+  set_fn(FUNC_WHEEL_L, lerp(1500, 2000, left / m))
+  set_fn(FUNC_WHEEL_R, lerp(1500, 2000, right / m))
 end
 
 local function stick(chan, reverse)
@@ -489,6 +500,7 @@ local function drive_step()
   else name = "MANUAL" end
   if name ~= nav.mode then
     reset_nav(name)
+    manual_ready, manual_wait_said = false, false   -- MANUAL must wait for centred sticks
     if name ~= "MANUAL" then say(INFO, "ground " .. name) end
   end
 
@@ -503,6 +515,21 @@ local function drive_step()
   if name == "MANUAL" then
     local fwd  = stick(2, true)    -- pitch: stick forward = low PWM = drive forward
     local turn = stick(1, false)   -- roll: right = turn right
+    -- After a mode change the car must not move until both sticks are back at
+    -- centre: a stick held over at the switch would otherwise make it jump.
+    if not manual_ready then
+      if fwd == 0 and turn == 0 then
+        manual_ready = true
+        say(INFO, "MANUAL: sticks centred, driving")
+      else
+        set_wheels(0, 0)
+        if not manual_wait_said then
+          say(WARN, "MANUAL: centre the sticks to drive")
+          manual_wait_said = true
+        end
+        return
+      end
+    end
     set_wheels(fwd + turn, fwd - turn)
     return
   end
@@ -528,13 +555,14 @@ local function drive_step()
 end
 
 -- ================= MAIN LOOP =================
-function update()
+-- One control step. Called only through update() below, which catches errors.
+local function step()
   if not sw then
     sw = rc:find_channel_for_option(SW_OPTION)
     if not sw then
       say(WARN, "no switch: set RCx_OPTION=300")
       update_arming()
-      return update, 1000
+      return
     end
   end
 
@@ -590,8 +618,10 @@ function update()
 
   -- evo_land.lua (experimental) may take the legs while flying: ELD_FOLD >= 0
   -- is the wanted leg position (1 = FLY .. 0 = DRIVE), -1 = no request.
+  -- Never while ARMED: the legs must not move in flight (the switch branch below
+  -- already refuses that case with a warning).
   local ov = fold_request()
-  if ov ~= nil then
+  if ov ~= nil and not armed then
     pos, target = ov, ov
     armed_warned = false
     if ov == 0.0 then auto_target = 0.0 end   -- stay in DRIVE after the landing, like "landed: folding"
@@ -691,7 +721,17 @@ function update()
 
   tick = tick + 1
   if tick % 10 == 0 then gcs:send_named_float("EVO", pos) end   -- 0 = DRIVE .. 1 = FLY
+end
 
+-- Scheduler entry point. An error stops the wheels and retries after 1 s, instead
+-- of halting the script with the last command still on the outputs.
+function update()
+  local ok, err = pcall(step)
+  if not ok then
+    pcall(set_wheels, 0, 0)
+    gcs:send_text(ERR, "EVO: internal error, wheels stopped: " .. tostring(err))
+    return update, 1000
+  end
   return update, LOOP_MS
 end
 

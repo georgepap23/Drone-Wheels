@@ -2,8 +2,12 @@
 #
 # Load this file ALONE on a freshly flashed FC (Mission Planner: Config ->
 # Full Parameter List -> Load from file; QGC: Parameters -> Tools -> Load).
-# Do NOT load evo_borne_copter.parm on the FC: it is a SITL dump (simulated
-# sensors, simulated battery, tuned EKF noise). Leave the EKF at its defaults.
+# Do NOT load evo_borne_copter.parm or evo_borne_sitl.parm on the FC: they are
+# SITL dumps (simulated sensors, simulated battery, SIM_* values).
+# The EKF3 and INS filter values at the end of this file are the starting point
+# from the simulation tuning (kalman_tuning.yaml). They were tuned against simulated
+# sensor noise, so retune them on the real vehicle from logs. Start from these values,
+# not from the EKF defaults.
 # Reboot after loading (SCR_ENABLE and SERIAL5_PROTOCOL need a reboot).
 #
 # Scripts on the SD card, folder APM/scripts/:
@@ -49,6 +53,13 @@ SERVO15_FUNCTION 96
 SERVO16_FUNCTION 97
 SERVO17_FUNCTION 98
 SERVO18_FUNCTION 99
+# TRIM 0 so a timed-out value reads 0 (evo_hw.lua then holds the legs and stops the wheels)
+SERVO13_TRIM 0
+SERVO14_TRIM 0
+SERVO15_TRIM 0
+SERVO16_TRIM 0
+SERVO17_TRIM 0
+SERVO18_TRIM 0
 
 # ---------- wheels: 2x Cytron MDD3A ----------
 # M5-M8 share timers TIM3 + TIM4. SERVO_RATE sets their PWM frequency;
@@ -109,3 +120,30 @@ BATT_FS_CRT_ACT 1
 # EVH_D_xx       raw position in DRIVE for each leg   (read EVHW.Px in the log /
 # EVH_F_xx       raw position in FLY for each leg      the "not at FLY (pos ..)" message)
 # Until D and F differ the script moves nothing and ARM stays blocked.
+
+# ---------- EKF3 and IMU filters: starting values from simulation tuning ----------
+# Source: tuning/config/kalman_tuning.yaml (sections 2 and 3).
+# Retune on the real vehicle. Watch these first:
+#   EK3_POSNE_M_NSE  GPS position noise. Set for simulated GPS wander, check the real MG903 accuracy.
+#   EK3_MAG_M_NSE    compass noise. Very tight; motor, ESC and solenoid interference may need a higher value.
+#   INS_*_FILTER     check the VIBE levels in the log; a lower cutoff may be needed.
+INS_GYRO_FILTER    20
+INS_ACCEL_FILTER   20
+EK3_ACC_P_NSE      0.35
+EK3_GYRO_P_NSE     0.015
+EK3_GBIAS_P_NSE    0.001
+EK3_ABIAS_P_NSE    0.02
+EK3_POSNE_M_NSE    2.7
+EK3_VELNE_M_NSE    0.1
+EK3_VELD_M_NSE     0.5
+EK3_ALT_M_NSE      0.05
+EK3_MAG_M_NSE      0.01
+EK3_POS_I_GATE     500
+EK3_VEL_I_GATE     500
+EK3_HGT_I_GATE     500
+EK3_MAG_I_GATE     300
+EK3_GLITCH_RAD     25
+EK3_ACC_BIAS_LIM   1.0
+EK3_TAU_OUTPUT     25
+EK3_HGT_DELAY      60
+EK3_HRT_FILT       2.0

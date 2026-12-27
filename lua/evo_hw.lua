@@ -88,13 +88,15 @@ local function round(x) return math.floor(x + 0.5) end
 
 -- ================= SERIAL PORT =================
 local port = serial:find_serial(0)
-if not port then
-  say(WARN, "no SERIALx_PROTOCOL 28 port, driver off")
-  return
+local port_ok = port ~= nil
+if port_ok then
+  port:begin(math.floor(P_BAUD:get()))
+  port:set_flow_control(0)
+else
+  say(ERR, "no SERIALx_PROTOCOL 28 port: legs disabled, ARM blocked")
 end
-port:begin(math.floor(P_BAUD:get()))
-port:set_flow_control(0)
 
+-- Claimed before anything else can stop the script, so ARM is always checked.
 local auth_id = arming:get_aux_auth_id()
 
 -- ================= OUTPUTS =================
@@ -210,7 +212,7 @@ local function sync_goals(goals)
 end
 
 -- ================= STATE =================
-local ST_PROBE, ST_LOCKED, ST_UNLOCKING, ST_MOVING, ST_OFF = 0, 1, 2, 3, 9
+local ST_PROBE, ST_LOCKED, ST_UNLOCKING, ST_MOVING, ST_OFF, ST_FAULT = 0, 1, 2, 3, 9, 4
 local state = ST_PROBE
 local t_state = now_ms()
 local held = { 0, 0, 0, 0 }        -- goals while locked
@@ -218,7 +220,6 @@ local sent = nil                   -- last goals sent
 local t_sent = 0
 local t_inpos = nil
 local poll = 1
-local sol_warned = false
 local last_msg = {}
 local tick = 0
 
@@ -303,6 +304,14 @@ end
 -- ================= ARMING =================
 local function update_arming()
   if not auth_id then return end
+  if not port_ok then
+    arming:set_aux_auth_failed(auth_id, "EVH: no bus port (SERIAL protocol 28)")
+    return
+  end
+  if state == ST_FAULT then
+    arming:set_aux_auth_failed(auth_id, "EVH: leg FAULT, see GCS text")
+    return
+  end
   if state == ST_OFF then
     arming:set_aux_auth_failed(auth_id, "EVH: leg driver disabled")
     return
@@ -335,6 +344,12 @@ local function step()
   local t = now_ms()
   for i = 1, 4 do servo[i].id = math.floor(P_ID[i]:get()) end
 
+  if not port_ok then                    -- no bus: keep outputs off, keep ARM blocked
+    all_off()
+    update_arming()
+    return
+  end
+
   if P_ENABLE:get() < 1 then
     if state ~= ST_OFF then
       all_off()
@@ -362,6 +377,12 @@ local function step()
   local lock_on = false
   local goals = hip_goals()
   local cal_ok, cal_leg = calibrated()
+
+  -- Never move the legs while ARMED: a move that starts or runs in flight is a fault.
+  if arming:is_armed() and (state == ST_UNLOCKING or state == ST_MOVING) then
+    say(ERR, "armed during a leg move: FAULT")
+    set_state(ST_FAULT)
+  end
 
   if state == ST_PROBE then
     local missing = nil
@@ -392,16 +413,20 @@ local function step()
   elseif state == ST_LOCKED then
     drive_goals(held)
     if goals and differs(goals, held, P_TOL:get()) then
-      say(INFO, "unlocking legs")
-      set_state(ST_UNLOCKING)
-      lock_on = true
+      if arming:is_armed() then
+        warn_every("armed", WARN, "legs stay locked while ARMED")
+      else
+        say(INFO, "unlocking legs")
+        set_state(ST_UNLOCKING)
+        lock_on = true
+      end
     end
 
   elseif state == ST_UNLOCKING then
     drive_goals(held)
     lock_on = true
     if t - t_state >= P_UNLOCK_MS:get() then
-      set_state(ST_MOVING); t_inpos = nil; sol_warned = false
+      set_state(ST_MOVING); t_inpos = nil
     end
 
   elseif state == ST_MOVING then
@@ -418,13 +443,19 @@ local function step()
     else
       t_inpos = nil
     end
-    if state == ST_MOVING and not sol_warned and t - t_state > P_SOL_MAX:get() then
-      sol_warned = true
+    -- a leg that never arrives: stop the coil (it would overheat), hold, and FAULT
+    if state == ST_MOVING and t - t_state > P_SOL_MAX:get() then
       local _, i = all_near(goals or held, P_TOL:get())
-      say(ERR, string.format("leg %s not in place after %ds, solenoid on",
+      say(ERR, string.format("leg %s not in place after %ds: FAULT, solenoids off",
         LEGS[i or 1], math.floor(P_SOL_MAX:get() / 1000)))
+      for k = 1, 4 do held[k] = servo[k].pos or held[k] end
+      lock_on = false
+      set_state(ST_FAULT)
     end
   end
+
+  -- FAULT: keep the legs where they stopped, solenoids off, wheels stopped
+  if state == ST_FAULT then drive_goals(held) end
 
   local full = full_pulse()
   out(OUT_LOCK, lock_on and full or 0)
@@ -456,5 +487,6 @@ local function update()
   return update, LOOP_MS
 end
 
+if not auth_id then say(ERR, "no arming auth slot: arming NOT blocked!") end
 say(INFO, "loaded, bus " .. math.floor(P_BAUD:get()) .. " baud")
 return update, 500
