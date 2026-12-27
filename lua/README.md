@@ -188,13 +188,14 @@ vehicle (Gazebo with the Evo-Borne model), and uploads its own small mission
 
 On the real FC a second script, `evo_hw.lua`, sits between `evoborne.lua` and
 the parts. `evoborne.lua` is the same file as in SITL/Gazebo; it still writes
-hip and wheel commands, but to channels SERVO13-18 that have no pin.
+hip and wheel commands, but to channels SERVO12-16 and SERVO10 (the firmware has
+only 16 channels, so SERVO17/18 do not exist; see params/evo_borne_fc.params).
 `evo_hw.lua` reads them back and drives the real hardware:
 
 | evoborne.lua writes | real part | evo_hw.lua sends |
 |---|---|---|
-| hips, Script1-4 (94-97) on SERVO13-16 | 4x Waveshare ST3020 (serial bus servo) | Feetech STS packets on UART5 through the Waveshare Bus Servo Adapter (A) |
-| wheels, Script5/6 (98/99) on SERVO17/18 | 2x Cytron MDD3A | A/B duty-cycle PWM on M5-M8 (Script7-10), 400 Hz |
+| hips, Script1-4 (94-97) on SERVO12-15 | 4x Waveshare ST3020 (serial bus servo) | Feetech STS packets on UART5 through the Waveshare Bus Servo Adapter (A) |
+| left wheels, Script5 (98) on SERVO16; right wheels, Script6 (99) on SERVO10 (M10, unconnected) | 2x Cytron MDD3A | A/B duty-cycle PWM on M5-M8 (Script7-10), 400 Hz |
 | (legs moving) | 4x JF-0630 solenoid locks | MOSFET gate on M9 (Script11) |
 
 What `evo_hw.lua` adds on top of `evoborne.lua`:

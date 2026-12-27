@@ -21,10 +21,12 @@
 #   M7      MDD3A right input A    Script9  (102)
 #   M8      MDD3A right input B    Script10 (103)
 #   M9      solenoid MOSFET gate   Script11 (104)  0 = off (locked), 100 % = on
-#   M10/M11 free (wheel encoder later)
+#   M10     right-wheel command (function 99, SERVO10). The scripts write a PWM
+#           value here, but nothing is wired to it. Leave M10 unconnected.
+#   M11     LED pad (not used)
 #   UART5   ST3020 bus (Waveshare Bus Servo Adapter A)
-#   SERVO13-18 have no pin on this board. evoborne.lua writes its hip and
-#   wheel commands there and evo_hw.lua reads them back.
+#   SERVO12-16 have no pin. evoborne.lua writes its hip and left-wheel commands
+#   there and evo_hw.lua reads them back.
 
 # ---------- frame and rotors ----------
 FRAME_CLASS 1
@@ -46,27 +48,30 @@ RC7_OPTION 300
 # AUTO missions that drive and then fly (see lua/README.md)
 AUTO_OPTIONS 3
 
-# ---------- virtual channels used between the two scripts ----------
-SERVO13_FUNCTION 94
-SERVO14_FUNCTION 95
-SERVO15_FUNCTION 96
-SERVO16_FUNCTION 97
-SERVO17_FUNCTION 98
-SERVO18_FUNCTION 99
+# ---------- channels used between the two scripts ----------
+# The firmware has 16 servo channels, so SERVO17/18 do not exist. Hips and the
+# left wheels use SERVO12-16 (no pin). The right wheels use SERVO10 = pad M10,
+# which must stay unconnected.
+SERVO12_FUNCTION 94
+SERVO13_FUNCTION 95
+SERVO14_FUNCTION 96
+SERVO15_FUNCTION 97
+SERVO16_FUNCTION 98
+SERVO10_FUNCTION 99
 # TRIM and MIN 0 so a timed-out value reads 0 (evo_hw.lua then holds the legs and stops
 # the wheels). MIN must not be above TRIM, or ArduPilot refuses to arm.
+SERVO10_MIN 0
+SERVO12_MIN 0
 SERVO13_MIN 0
 SERVO14_MIN 0
 SERVO15_MIN 0
 SERVO16_MIN 0
-SERVO17_MIN 0
-SERVO18_MIN 0
+SERVO10_TRIM 0
+SERVO12_TRIM 0
 SERVO13_TRIM 0
 SERVO14_TRIM 0
 SERVO15_TRIM 0
 SERVO16_TRIM 0
-SERVO17_TRIM 0
-SERVO18_TRIM 0
 
 # ---------- wheels: 2x Cytron MDD3A ----------
 # M5-M8 share timers TIM3 + TIM4. SERVO_RATE sets their PWM frequency;
