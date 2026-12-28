@@ -133,7 +133,13 @@ local function full_pulse()
 end
 
 -- ================= BUS =================
-local function send(id, inst, params)
+-- The bus is half-duplex and servos answer every request. Two packets sent in the
+-- same loop can collide with a reply and be lost silently. So every packet goes
+-- into a queue, and pump() sends at most one per loop (20 ms).
+local txq = {}
+local TXQ_MAX = 30
+
+local function send_now(id, inst, params)
   local len = #params + 2
   local sum = id + len + inst
   port:write(0xFF); port:write(0xFF); port:write(id); port:write(len); port:write(inst)
@@ -142,6 +148,23 @@ local function send(id, inst, params)
     port:write(p)
   end
   port:write((~sum) & 0xFF)
+end
+
+local last_drop_msg = 0
+local function send(id, inst, params)
+  if #txq >= TXQ_MAX then
+    table.remove(txq, 1)                 -- queue full: drop the oldest, goals are resent anyway
+    if millis():tofloat() - last_drop_msg > 5000 then
+      last_drop_msg = millis():tofloat()
+      gcs:send_text(WARN, "EVH: bus queue full, dropping a packet")
+    end
+  end
+  txq[#txq + 1] = { id, inst, params }
+end
+
+local function pump()
+  local pkt = table.remove(txq, 1)
+  if pkt then send_now(pkt[1], pkt[2], pkt[3]) end
 end
 
 local servo = {}
@@ -356,6 +379,7 @@ local function step()
       say(WARN, "disabled (EVH_ENABLE 0), outputs off")
       set_state(ST_OFF)
     end
+    txq = {}             -- nothing queued may go out while disabled
     update_arming()
     return               -- outputs are no longer refreshed -> they time out to 0
   elseif state == ST_OFF then
@@ -364,9 +388,12 @@ local function step()
 
   read_bus()
 
-  -- poll one servo per loop (each servo every 80 ms)
-  send(servo[poll].id, INST_READ, { REG_PRESENT_POS, 6 })
-  poll = poll % 4 + 1
+  -- poll one servo (each servo about every 80 ms). Only when nothing else is waiting,
+  -- so position reads never push a goal or torque command back in the queue.
+  if #txq == 0 then
+    send(servo[poll].id, INST_READ, { REG_PRESENT_POS, 6 })
+    poll = poll % 4 + 1
+  end
 
   for i = 1, 4 do
     if servo[i].err ~= 0 then
@@ -466,6 +493,7 @@ local function step()
     wheel_side(WHEEL_R, OUT_RA, OUT_RB, ok, full)
   end
 
+  pump()                 -- one bus packet this loop (queued in the order they were made)
   update_arming()
 
   tick = tick + 1
