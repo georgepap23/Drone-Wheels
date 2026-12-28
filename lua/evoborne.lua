@@ -44,10 +44,10 @@
 --   SERVO9,11  wheels FL, RL         -> Script5 (98)  = left side
 --   SERVO10,12 wheels FR, RR         -> Script6 (99)  = right side
 --   One function per side drives both wheels on that side.
---   REAL FC (params/evo_borne_fc.params): the same functions sit on SERVO12-16
---   and SERVO10 (no pins, except M10 which is left unconnected) and lua/evo_hw.lua
---   turns them into ST3020 bus packets, MDD3A
---   A/B duty and the solenoid locks. Keep the HIPS PWM at 1000/2000 there.
+--   REAL FC (params/evo_borne_fc.params): the hip and left-wheel functions sit on
+--   SERVO12-16 (no pins), the right-wheel function on SERVO11 (signal pin unconnected).
+--   lua/evo_hw.lua turns them into ST3020 bus packets, MDD3A A/B duty and the
+--   solenoid locks (M9 left, M10 right). Keep the HIPS PWM at 1000/2000 there.
 
 -- ================= SETTINGS (calibrate on the bench) =================
 local SW_OPTION = 300

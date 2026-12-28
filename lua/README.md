@@ -184,19 +184,100 @@ vehicle (Gazebo with the Evo-Borne model), and uploads its own small mission
 - Steering and speed control are simple (pure pursuit + P speed loop); tune
   with the `EVO_*` parameters above.
 
+## Reference: scripts, function numbers and ports
+
+### The scripts
+
+| Script | What it does | Runs on | On the SD card |
+|---|---|---|---|
+| `evoborne.lua` | Decides what the robot does: DRIVE/FLY, ground modes, take-off. Writes commands to function numbers 94-99. | SITL and real FC | Yes |
+| `evo_hw.lua` | Turns those commands into real outputs: bus packets to the servos, PWM to the MDD3A, the solenoid output. Blocks ARM when something is wrong. | Real FC only | Yes |
+| `evo_test.lua` | Bench test of single actuators, started from MAVProxy. Blocks ARM. | Real FC, bench only | Only while testing, never with the two above |
+| `evo_land.lua` | Experimental landing and fold helper. Requested through `ELD_FOLD`. | SITL | Not used on the real FC yet |
+| `evo_avoid.lua` | Obstacle avoidance hooks, exchanged through `EAV_*` values. | SITL | Not used on the real FC yet |
+
+`evoborne.lua` and `evo_hw.lua` must be on the card together. `evo_test.lua` replaces them while testing.
+
+### What a function number is
+
+A function number tells ArduPilot what a pad or a virtual channel is for. You set it with `SERVOn_FUNCTION`. The scripts use the function number, not the channel or pad, so moving a wire to another pad only changes the parameter.
+
+- **Functions 33-36 (Motor1-4)** are used by ArduCopter itself.
+- **Functions 94-109 (Script1-16)** are for scripts. Only 94-105 are used here.
+
+| Function | Name | Written by | Read by | Channel | Pad |
+|---|---|---|---|---|---|
+| 33-36 | Motor1-4 | ArduCopter | ESC | SERVO1-4 | M1-M4 |
+| 94 | Script1 | evoborne: hip FL | evo_hw | SERVO12 | none (virtual) |
+| 95 | Script2 | evoborne: hip FR | evo_hw | SERVO13 | none (virtual) |
+| 96 | Script3 | evoborne: hip RL | evo_hw | SERVO14 | none (virtual) |
+| 97 | Script4 | evoborne: hip RR | evo_hw | SERVO15 | none (virtual) |
+| 98 | Script5 | evoborne: left wheels | evo_hw | SERVO16 | none (virtual) |
+| 99 | Script6 | evoborne: right wheels | evo_hw | SERVO11 | M11 (signal unconnected) |
+| 100 | Script7 | evo_hw: MDD3A left A | MDD3A | SERVO5 | M5 |
+| 101 | Script8 | evo_hw: MDD3A left B | MDD3A | SERVO6 | M6 |
+| 102 | Script9 | evo_hw: MDD3A right A | MDD3A | SERVO7 | M7 |
+| 103 | Script10 | evo_hw: MDD3A right B | MDD3A | SERVO8 | M8 |
+| 104 | Script11 | evo_hw: left solenoids (FL, RL) | MOSFET gate | SERVO9 | M9 |
+| 105 | Script12 | evo_hw: right solenoids (FR, RR) | MOSFET gate | SERVO10 | M10 |
+
+### Physical and virtual ports
+
+**Pads (PWM outputs)**
+
+| Pad | Channel | Connected to |
+|---|---|---|
+| M1-M4 | SERVO1-4 | 4-in-1 ESC (DShot600), one motor per pad |
+| M5 | SERVO5 | MDD3A left, input A |
+| M6 | SERVO6 | MDD3A left, input B |
+| M7 | SERVO7 | MDD3A right, input A |
+| M8 | SERVO8 | MDD3A right, input B |
+| M9 | SERVO9 | MOSFET gate, left solenoids (FL, RL) |
+| M10 | SERVO10 | MOSFET gate, right solenoids (FR, RR) |
+| M11 | SERVO11 | right-wheel command (function 99). The signal pin is not connected; the pad's 5 V and GND feed the MDD3A logic. Check the pinout before wiring. |
+
+**Virtual channels** (SERVO12-16) have no pad. Nothing comes out of them. They pass values from `evoborne.lua` to `evo_hw.lua` inside ArduPilot. The firmware has only 16 servo channels, so SERVO17 and SERVO18 do not exist.
+
+**Serial ports**
+
+| Port | Protocol | Use |
+|---|---|---|
+| UART5 (`SERIAL5`) | 28 (Scripting), 1 Mbit/s | Waveshare Bus Servo Adapter (A) to the four ST3020 servos |
+| USART3 (`SERIAL3`) | 5 (GPS) | MG-903 GPS |
+| USART6 (`SERIAL6`) | 23 (RCIN, CRSF) | ELRS receiver |
+
+Protocol 28 gives the port to scripts. ArduPilot passes raw bytes to `evo_hw.lua`, which builds the bus packets. Protocol 11 would be the Lidar360 driver used for the LD06 later.
+
+**Example: one hip command, from the script to the servo**
+
+```
+evoborne.lua writes 1000-2000 us to function 94 (SERVO12, virtual)
+evo_hw.lua reads it back, converts it to a goal position for servo ID 1 (FL)
+evo_hw.lua sends the packet on UART5 (SERIAL5, protocol 28)
+Waveshare adapter -> bus -> ST3020 with ID 1
+```
+
+**Example: one wheel command**
+
+```
+evoborne.lua writes 1500-2000 us to function 98 (SERVO16, virtual)
+evo_hw.lua turns it into a duty cycle on functions 100 (M5) and 101 (M6)
+the MDD3A drives the left pair of motors
+```
+
 ## Real vehicle (MicoAir743v2)
 
 On the real FC a second script, `evo_hw.lua`, sits between `evoborne.lua` and
 the parts. `evoborne.lua` is the same file as in SITL/Gazebo; it still writes
-hip and wheel commands, but to channels SERVO12-16 and SERVO10 (the firmware has
+hip and wheel commands, but to channels SERVO12-16 and SERVO11 (the firmware has
 only 16 channels, so SERVO17/18 do not exist; see params/evo_borne_fc.params).
 `evo_hw.lua` reads them back and drives the real hardware:
 
 | evoborne.lua writes | real part | evo_hw.lua sends |
 |---|---|---|
 | hips, Script1-4 (94-97) on SERVO12-15 | 4x Waveshare ST3020 (serial bus servo) | Feetech STS packets on UART5 through the Waveshare Bus Servo Adapter (A) |
-| left wheels, Script5 (98) on SERVO16; right wheels, Script6 (99) on SERVO10 (M10, unconnected) | 2x Cytron MDD3A | A/B duty-cycle PWM on M5-M8 (Script7-10), 400 Hz |
-| (legs moving) | 4x JF-0630 solenoid locks | MOSFET gate on M9 (Script11) |
+| left wheels, Script5 (98) on SERVO16; right wheels, Script6 (99) on SERVO11 (M11, signal unconnected) | 2x Cytron MDD3A | A/B duty-cycle PWM on M5-M8 (Script7-10), 400 Hz |
+| (legs moving) | 4x JF-0530B solenoid locks, two per MOSFET | MOSFET gate on M9 (Script11, left legs) and M10 (Script12, right legs) |
 
 What `evo_hw.lua` adds on top of `evoborne.lua`:
 
@@ -229,7 +310,7 @@ What `evo_hw.lua` adds on top of `evoborne.lua`:
    ST3020 ship with ID 1.
 4. Wiring: UART5 TX/RX/GND to the adapter (no 5 V from the FC). The servo
    12 V comes from BEC #2. M5/M6 go to the left MDD3A (M1A+M2A / M1B+M2B), M7/M8
-   to the right one. M9 drives the MOSFET gate (with pull-down and a flyback
+   to the right one. M9 drives the left solenoid MOSFET and M10 the right one (with pull-down and a flyback
    diode on each solenoid).
 
 ### Calibration (props OFF)
@@ -267,6 +348,8 @@ The hip PWM values in `HIPS` inside `evoborne.lua` must stay 1000 (DRIVE) and
 | `EVH_LOCK_MS` | 300 | time in position before the solenoids are released |
 | `EVH_WHEELS` | 1 | 1 = drive the MDD3A, 0 = leave the wheel outputs alone |
 | `EVH_SOL_MAX_MS` | 8000 | warning if the solenoids stay on longer |
+| `EVH_LEGMASK` | 15 | bench masks: bit0 FL, bit1 FR, bit2 RL, bit3 RR. 15 = all four legs. Legs not in the mask are not used at all |
+| `EVH_WHEELMASK` | 3 | bit0 left MDD3A, bit1 right MDD3A. 3 = both sides. A side not in the mask is braked |
 
 ### Test of the driver (SITL, no Gazebo)
 

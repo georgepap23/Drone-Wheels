@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Evo-Borne pipeline: state machine and safeties</title>
+<style>
+  body { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; margin: 24px auto; max-width: 1080px; color: #1d1d1f; line-height: 1.45; padding: 0 16px; }
+  h1 { font-size: 26px; margin-bottom: 4px; }
+  h2 { font-size: 20px; margin-top: 36px; border-bottom: 1px solid #d2d2d7; padding-bottom: 4px; }
+  h3 { font-size: 16px; margin-top: 22px; }
+  .intro { color: #424245; }
+  .diagram { background: #fbfbfd; border: 1px solid #d2d2d7; border-radius: 10px; padding: 8px; }
+  .diagram svg { width: 100%; height: auto; display: block; }
+  .legend { font-size: 13px; color: #424245; margin: 8px 0 0 0; }
+  .sw { display: inline-block; width: 14px; height: 14px; border-radius: 3px; vertical-align: -2px; margin: 0 4px 0 12px; border: 1px solid #888; }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; margin: 8px 0 14px 0; }
+  th, td { border: 1px solid #d2d2d7; padding: 6px 8px; vertical-align: top; text-align: left; }
+  th { background: #f5f5f7; }
+  td.code { font-family: Menlo, Consolas, monospace; font-size: 12.5px; white-space: nowrap; }
+  .note { background: #fff8e6; border-left: 4px solid #f0b400; padding: 8px 12px; font-size: 13.5px; margin: 12px 0; }
+  .warn { background: #fdecea; border-left: 4px solid #d93025; padding: 8px 12px; font-size: 13.5px; margin: 12px 0; }
+  .ok { background: #e8f5e9; border-left: 4px solid #2e7d32; padding: 8px 12px; font-size: 13.5px; margin: 12px 0; }
+  code { font-family: Menlo, Consolas, monospace; font-size: 12.5px; background: #f2f2f4; padding: 1px 4px; border-radius: 4px; }
+  .src { color: #6e6e73; font-size: 12.5px; }
+</style>
+</head>
+<body>
+
+<h1>Evo-Borne pipeline: state machine and safeties</h1>
+<p class="intro">
+  The pipeline has two state machines that run together.
+  <b>A</b> is the robot mode, kept by <code>evoborne.lua</code>: DRIVE, folding, FLY, ARMED.
+  <b>B</b> is the leg driver, kept by <code>evo_hw.lua</code>: whether the servos hold, whether the solenoid locks are being released, and whether a fault has stopped everything.
+  The two are linked: <code>evo_hw.lua</code> refuses to arm the vehicle unless its own state is LOCKED with every active leg at FLY, and it lets the wheels run only in LOCKED with every active leg at DRIVE.
+</p>
+<p class="intro">
+  The diagrams and the tables below are taken from the code, not from a separate design. Timing values are parameters, shown with their default. The masks (<code>EVH_LEGMASK</code>, <code>EVH_WHEELMASK</code>) change which legs take part, not the states themselves.
+</p>
+
+<h2>A. Robot mode (evoborne.lua)</h2>
+<div class="diagram"><svg id="fsmA" viewBox="0 0 880 540"></svg></div>
+<p class="legend">
+  <span class="sw" style="background:#e3eefc"></span>normal state
+  <span class="sw" style="background:#e6f4ea"></span>armed or ready to fly
+  <span class="sw" style="background:#fdecea"></span>blocked or fault
+  <span class="sw" style="background:#f1f1f4"></span>ground driving
+</p>
+
+<h3>A.1 Transitions and what must be true</h3>
+<table>
+  <tr><th>From</th><th>To</th><th>Trigger</th><th>Check (must be true)</th><th>Safety it enforces</th></tr>
+  <tr><td>BOOT</td><td>DRIVE</td><td>switch low or mid</td><td>boot wait: <code>need_drive</code> cleared when the switch reads DRIVE</td><td>nothing moves until the pilot confirms DRIVE; at boot the robot is never assumed FLY</td></tr>
+  <tr><td>DRIVE</td><td>FOLDING OUT</td><td>switch high (FLY)</td><td>disarmed; not waiting at boot</td><td>legs never move while armed (a switch change while armed is ignored with <i>DISARM first!</i>)</td></tr>
+  <tr><td>FOLDING OUT</td><td>FLY, settling</td><td>position reaches FLY</td><td>hips move over <code>TRAVEL_MS</code> (2 s); the move is held by <code>evo_hw.lua</code> state machine (see B)</td><td>the legs are slowed by the travel time, so the servos are not overloaded</td></tr>
+  <tr><td>FLY, settling</td><td>FLY, ready</td><td>settle time elapsed</td><td><code>SETTLE_MS</code> counted down after the position is reached</td><td>the legs have settled before ARM is allowed</td></tr>
+  <tr><td>FLY, ready</td><td>ARMED</td><td>ArduCopter ARM</td><td>evo_hw arming auth passes (see C); ArduPilot pre-arm checks pass</td><td>ARM refused unless the legs are measured at FLY, locked and answering</td></tr>
+  <tr><td>ARMED</td><td>FLY, ready</td><td>disarm</td><td>—</td><td>after disarm the legs can be folded again</td></tr>
+  <tr><td>FLY, ready</td><td>FOLDING IN</td><td>switch low or mid</td><td>disarmed</td><td>legs never fold in the air</td></tr>
+  <tr><td>FOLDING IN</td><td>DRIVE</td><td>position reaches DRIVE</td><td>evo_hw state LOCKED after the move</td><td>wheels are enabled only after the legs are measured in DRIVE</td></tr>
+  <tr><td>DRIVE</td><td>GROUND</td><td>wheels enabled</td><td>disarmed, legs measured at DRIVE, evo_hw LOCKED, switch in DRIVE</td><td>the MDD3A get power only in full DRIVE and disarmed</td></tr>
+  <tr><td>GROUND</td><td>(any ground mode)</td><td>flight mode changed in the GCS or on the transmitter</td><td>see the table A.2</td><td>each ground mode has its own stop condition</td></tr>
+  <tr><td>GROUND</td><td>wheels stop</td><td>RC failsafe; no GPS position (AUTO, GUIDED, RTL); the RC switch moved while the script was driving by itself</td><td>—</td><td>wheels stop; a moved switch hands control back to the pilot</td></tr>
+</table>
+
+<h3>A.2 Ground modes (DRIVE, disarmed)</h3>
+<table>
+  <tr><th>Flight mode</th><th>Ground mode</th><th>Check before the wheels move</th></tr>
+  <tr><td>Stabilize, AltHold, Acro, other manual modes</td><td>MANUAL</td><td>both sticks must be centred once after entering the mode; then pitch = forward/back, roll = turn</td></tr>
+  <tr><td>Loiter, Brake, PosHold</td><td>HOLD</td><td>wheels stopped, sticks ignored</td></tr>
+  <tr><td>Auto</td><td>AUTO (mission)</td><td>GPS position present; drives to the first TAKEOFF, then waits for the switch to FLY</td></tr>
+  <tr><td>Guided</td><td>GUIDED</td><td>GPS position present; drives to the clicked point</td></tr>
+  <tr><td>RTL, Smart RTL</td><td>RTL</td><td>GPS position present; drives to home</td></tr>
+</table>
+
+<h2>B. Leg driver (evo_hw.lua)</h2>
+<div class="diagram"><svg id="fsmB" viewBox="0 0 880 420"></svg></div>
+<p class="legend">
+  <span class="sw" style="background:#e3eefc"></span>normal state
+  <span class="sw" style="background:#fff4d6"></span>lock released (solenoids on)
+  <span class="sw" style="background:#fdecea"></span>fault or off
+</p>
+
+<h3>B.1 Transitions and what must be true</h3>
+<table>
+  <tr><th>From</th><th>To</th><th>Trigger</th><th>Check (must be true)</th><th>Safety it enforces</th></tr>
+  <tr><td>PROBE</td><td>LOCKED</td><td>all active servos answer and report a position</td><td>calibration set (each leg's FLY and DRIVE differ); torque turned on at the current position</td><td>no jump at power-up; torque off while the legs are being calibrated by hand</td></tr>
+  <tr><td>PROBE</td><td>PROBE</td><td>calibration not set</td><td>torque off; positions printed to the GCS</td><td>the script moves nothing until calibration is done</td></tr>
+  <tr><td>LOCKED</td><td>UNLOCKING</td><td>goal from evoborne differs from the held position by more than <code>EVH_TOL</code> (40 steps)</td><td>disarmed (<code>legs stay locked while ARMED</code> otherwise)</td><td>the solenoids are energised only while disarmed</td></tr>
+  <tr><td>UNLOCKING</td><td>MOVING</td><td>after <code>EVH_UNLOCK_MS</code> (300 ms)</td><td>solenoids on for the whole pull-in time</td><td>the pins are out before the servos move the legs</td></tr>
+  <tr><td>MOVING</td><td>LOCKED</td><td>every active leg within <code>EVH_TOL</code> of the goal, goal at DRIVE or FLY, for <code>EVH_LOCK_MS</code> (300 ms)</td><td>position measured from the servos, not commanded</td><td>the solenoids switch off only when the legs are really in place</td></tr>
+  <tr><td>MOVING</td><td>FAULT</td><td>not in place after <code>EVH_SOL_MAX_MS</code> (8 s)</td><td>—</td><td>a stuck leg does not keep the coil energised</td></tr>
+  <tr><td>UNLOCKING or MOVING</td><td>FAULT</td><td>vehicle armed</td><td>—</td><td>a leg never moves in flight</td></tr>
+  <tr><td>FAULT</td><td>OFF, then PROBE</td><td>EVH_ENABLE set to 0, then to 1</td><td>the cause is removed first (for example the masks are fixed)</td><td>a fault is cleared only by an operator action, never by itself</td></tr>
+  <tr><td>any</td><td>FAULT</td><td>masks invalid, or EVH_LEGMASK changed while running</td><td>legs held where they are, solenoids off, wheels off</td><td>a changed mask cannot make a leg jump to an old target</td></tr>
+  <tr><td>any</td><td>OFF</td><td>EVH_ENABLE set to 0</td><td>—</td><td>outputs off; queued bus packets cleared</td></tr>
+  <tr><td>any</td><td>outputs off, state unchanged</td><td>no SERIAL protocol 28 port; or a Lua error</td><td>ARM blocked while the port is missing; a Lua error stops the outputs and retries after 1 s</td><td>the script never leaves an output on when it has failed</td></tr>
+</table>
+
+<h2>C. Why ARM is refused (evo_hw.lua, <code>update_arming</code>)</h2>
+<p>ARM is allowed only when every check below passes. The first failing check sets the message shown in the PreArm list.</p>
+<table>
+  <tr><th>#</th><th>Check</th><th>Message in the GCS</th></tr>
+  <tr><td>1</td><td>SERIAL protocol 28 port present</td><td><code>EVH: no bus port</code></td></tr>
+  <tr><td>2</td><td>state is not FAULT and not OFF</td><td><code>EVH: leg FAULT</code> / <code>EVH: leg driver disabled</code></td></tr>
+  <tr><td>3</td><td><code>SERVO5-9_TRIM</code> equal to 0</td><td><code>EVH: SERVO5-9_TRIM must be 0</code></td></tr>
+  <tr><td>4</td><td>masks valid</td><td><code>EVH: EVH_LEGMASK ...</code> / duplicate bus ID</td></tr>
+  <tr><td>5</td><td>every active servo answers</td><td><code>EVH: servo XX not answering</code></td></tr>
+  <tr><td>6</td><td>state is LOCKED (not moving)</td><td><code>EVH: legs not locked</code></td></tr>
+  <tr><td>7</td><td>every active leg measured at FLY</td><td><code>EVH: leg XX not at FLY</code></td></tr>
+  <tr><td>+</td><td>evoborne.lua: legs at FLY and 2 s settled</td><td><code>EVO: not in FLY position</code></td></tr>
+</table>
+
+<h2>D. What is not in these diagrams</h2>
+<div class="warn">
+  <b>ArduCopter's own failsafes</b> (battery, RC loss, GPS loss, EKF) are not modelled here. They act on the flight modes and can disarm the vehicle, which then moves the robot to A.1's disarmed branches.
+</div>
+<div class="note">
+  <b>Time and power.</b> These diagrams show order and conditions, not timing on the real bus. Each bus packet takes about 0.1 ms, and the driver sends one packet per 20 ms loop. The lock timing (UNLOCK_MS, LOCK_MS) and the holding current of the servos are still to be measured on the bench.
+</div>
+<div class="ok">
+  <b>Checked by simulation.</b> The leg driver logic (B and C) was run against a stub harness with the real <code>evo_hw.lua</code>: 44 checks across the full robot, the left and right sides, a mask change, bad masks, a stuck leg, ARM during a move and a missing port. The harness does not run the robot mode (A).
+</div>
+
+<script>
+// ---------- tiny renderer: boxes and arrows from one list ----------
+var NS = "http://www.w3.org/2000/svg";
+function el(tag, attrs, parent) {
+  var e = document.createElementNS(NS, tag);
+  for (var k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+// point on the border of a w x h box centred at (cx,cy), in direction (dx,dy)
+function border(cx, cy, w, h, dx, dy) {
+  var tx = dx === 0 ? Infinity : (w / 2) / Math.abs(dx);
+  var ty = dy === 0 ? Infinity : (h / 2) / Math.abs(dy);
+  var t = Math.min(tx, ty);
+  return [cx + dx * t, cy + dy * t];
+}
+function draw(svgId, nodes, edges, marker) {
+  var svg = document.getElementById(svgId);
+  var defs = el("defs", {}, svg);
+  var m = el("marker", { id: svgId + "-arr", viewBox: "0 0 10 10", refX: "9", refY: "5",
+    markerWidth: "7", markerHeight: "7", orient: "auto-start-reverse" }, defs);
+  el("path", { d: "M0,0 L10,5 L0,10 z", fill: "#3a3a3c" }, m);
+  var byId = {};
+  nodes.forEach(function (n) { byId[n.id] = n; });
+  // edges first, so boxes sit on top of the lines
+  edges.forEach(function (e) {
+    var a = byId[e.from], b = byId[e.to];
+    var dx = b.x - a.x, dy = b.y - a.y, len = Math.sqrt(dx * dx + dy * dy);
+    var ux = dx / len, uy = dy / len;
+    var off = (e.off || 0);
+    var px = -uy * off, py = ux * off;                 // perpendicular offset for paired edges
+    var p1 = border(a.x, a.y, a.w, a.h, ux, uy);
+    var p2 = border(b.x, b.y, b.w, b.h, -ux, -uy);
+    var x1 = p1[0] + px, y1 = p1[1] + py, x2 = p2[0] + px, y2 = p2[1] + py;
+    el("line", { x1: x1, y1: y1, x2: x2, y2: y2, stroke: "#3a3a3c", "stroke-width": "1.6",
+      "marker-end": "url(#" + svgId + "-arr)" }, svg);
+    var mx = (x1 + x2) / 2 + (e.lx || 0), my = (y1 + y2) / 2 + (e.ly || 0);
+    var lines = e.label.split("\n");
+    var t = el("text", { x: mx, y: my, "text-anchor": "middle", "font-size": "11.5", fill: "#1d1d1f",
+      stroke: "#fbfbfd", "stroke-width": "4", "paint-order": "stroke", "font-family": "Helvetica, Arial, sans-serif" }, svg);
+    lines.forEach(function (ln, i) {
+      var s = el("tspan", { x: mx, dy: i === 0 ? "0" : "13" }, t);
+      s.textContent = ln;
+    });
+  });
+  nodes.forEach(function (n) {
+    el("rect", { x: n.x - n.w / 2, y: n.y - n.h / 2, width: n.w, height: n.h, rx: "10",
+      fill: n.fill, stroke: "#6e6e73", "stroke-width": "1.2" }, svg);
+    var t = el("text", { x: n.x, y: n.y - 4, "text-anchor": "middle", "font-family": "Helvetica, Arial, sans-serif",
+      fill: "#1d1d1f" }, svg);
+    var lines = n.label.split("\n");
+    lines.forEach(function (ln, i) {
+      var s = el("tspan", { x: n.x, dy: i === 0 ? "-" + (6 * (lines.length - 1)) + "" : "16",
+        "font-size": i === 0 ? "14" : "11.5", "font-weight": i === 0 ? "700" : "400" }, t);
+      s.textContent = ln;
+    });
+  });
+  if (marker) {
+    marker.forEach(function (n) {
+      var t = el("text", { x: n.x, y: n.y, "text-anchor": "start", "font-size": "11.5", fill: "#424245",
+        "font-family": "Helvetica, Arial, sans-serif" }, svg);
+      n.label.split("\n").forEach(function (ln, i) {
+        var s = el("tspan", { x: n.x, dy: i === 0 ? "0" : "14" }, t);
+        s.textContent = ln;
+      });
+    });
+  }
+}
+
+// ---------- A: robot mode (evoborne.lua) ----------
+var A_nodes = [
+  { id: "BOOT",  x: 130, y: 90,  w: 180, h: 62, fill: "#e3eefc", label: "BOOT\nwaits for switch in DRIVE" },
+  { id: "DRIVE", x: 420, y: 90,  w: 180, h: 62, fill: "#e3eefc", label: "DRIVE\nlegs folded" },
+  { id: "OUTF",  x: 710, y: 90,  w: 180, h: 62, fill: "#e3eefc", label: "FOLDING OUT\nto FLY, 2 s" },
+  { id: "SETT",  x: 710, y: 270, w: 180, h: 62, fill: "#e6f4ea", label: "FLY, settling\nSETTLE_MS" },
+  { id: "READY", x: 420, y: 270, w: 180, h: 62, fill: "#e6f4ea", label: "FLY, ready\nARM allowed" },
+  { id: "ARMED", x: 130, y: 270, w: 180, h: 62, fill: "#e6f4ea", label: "ARMED\nlegs never move" },
+  { id: "FOLDIN",x: 710, y: 440, w: 180, h: 62, fill: "#e3eefc", label: "FOLDING IN\nto DRIVE, 2 s" },
+  { id: "GROUND",x: 130, y: 440, w: 180, h: 62, fill: "#f1f1f4", label: "GROUND\nmodes, wheels on" }
+];
+var A_edges = [
+  { from: "BOOT",  to: "DRIVE", label: "switch DRIVE", ly: -10 },
+  { from: "DRIVE", to: "OUTF",  label: "switch FLY\n(disarmed)", ly: -10 },
+  { from: "OUTF",  to: "SETT",  label: "legs at FLY", lx: 40 },
+  { from: "SETT",  to: "READY", label: "settle done", ly: -10 },
+  { from: "READY", to: "ARMED", label: "ARM accepted\n(evo_hw checks)", ly: -10, off: 12 },
+  { from: "ARMED", to: "READY", label: "disarm", ly: 22, off: 12 },
+  { from: "READY", to: "FOLDIN",label: "switch DRIVE\n(disarmed)", lx: 40 },
+  { from: "FOLDIN",to: "DRIVE", label: "legs at DRIVE\nwheels enabled", lx: 40 },
+  { from: "DRIVE", to: "GROUND",label: "disarmed, legs DRIVE,\nswitch DRIVE", lx: -60, ly: 0 }
+];
+draw("fsmA", A_nodes, A_edges, [
+  { x: 40, y: 500, label: "Armed in DRIVE: switch changes ignored (DISARM first!). Ground modes need GPS for AUTO, GUIDED and RTL." }
+]);
+
+// ---------- B: leg driver (evo_hw.lua) ----------
+var B_nodes = [
+  { id: "PROBE", x: 130, y: 90,  w: 180, h: 62, fill: "#e3eefc", label: "PROBE\nwait for servos, calibration" },
+  { id: "LOCKED",x: 420, y: 90,  w: 180, h: 62, fill: "#e6f4ea", label: "LOCKED\ntorque on, solenoids off" },
+  { id: "UNLK",  x: 710, y: 90,  w: 180, h: 62, fill: "#fff4d6", label: "UNLOCKING\nsolenoids on, 300 ms" },
+  { id: "MOVE",  x: 710, y: 260, w: 180, h: 62, fill: "#fff4d6", label: "MOVING\nsolenoids on, goal" },
+  { id: "FAULT", x: 420, y: 260, w: 180, h: 62, fill: "#fdecea", label: "FAULT\nholds, solenoids off" },
+  { id: "OFF",   x: 130, y: 260, w: 180, h: 62, fill: "#fdecea", label: "OFF\nEVH_ENABLE 0" }
+];
+var B_edges = [
+  { from: "PROBE", to: "LOCKED", label: "servos answer,\ncalibrated", ly: -12 },
+  { from: "LOCKED",to: "UNLK",   label: "goal differs,\ndisarmed", ly: -12 },
+  { from: "UNLK",  to: "MOVE",   label: "after 300 ms", lx: 48 },
+  { from: "MOVE",  to: "LOCKED", label: "in place for 300 ms\n(DRIVE or FLY)", lx: -20, ly: 4 },
+  { from: "MOVE",  to: "FAULT",  label: "not in place in 8 s,\nor armed", ly: -12 },
+  { from: "FAULT", to: "OFF",    label: "EVH_ENABLE 0", ly: -10 },
+  { from: "OFF",   to: "PROBE",  label: "EVH_ENABLE 1", lx: -58, ly: 0 }
+];
+draw("fsmB", B_nodes, B_edges, [
+  { x: 40, y: 370, label: "From any state: masks invalid or EVH_LEGMASK changed -> FAULT (legs held).\nNo SERIAL protocol 28 port, or a Lua error -> outputs off, state unchanged." }
+]);
+</script>
+</body>
+</html>

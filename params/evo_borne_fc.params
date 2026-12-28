@@ -20,10 +20,11 @@
 #   M6      MDD3A left  input B    Script8  (101)
 #   M7      MDD3A right input A    Script9  (102)
 #   M8      MDD3A right input B    Script10 (103)
-#   M9      solenoid MOSFET gate   Script11 (104)  0 = off (locked), 100 % = on
-#   M10     right-wheel command (function 99, SERVO10). The scripts write a PWM
-#           value here, but nothing is wired to it. Leave M10 unconnected.
-#   M11     LED pad (not used)
+#   M9      solenoid MOSFET gate, LEFT  legs FL+RL  Script11 (104)  0 = off (locked), 100 % = on
+#   M10     solenoid MOSFET gate, RIGHT legs FR+RR  Script12 (105)  0 = off (locked), 100 % = on
+#   M11     right-wheel command (function 99, SERVO11). The scripts write a PWM value
+#           here, but nothing is wired to the signal pin. Only the 5 V / GND of the
+#           pad row is used for the MDD3A logic supply (check the pinout first).
 #   UART5   ST3020 bus (Waveshare Bus Servo Adapter A)
 #   SERVO12-16 have no pin. evoborne.lua writes its hip and left-wheel commands
 #   there and evo_hw.lua reads them back.
@@ -50,22 +51,25 @@ AUTO_OPTIONS 3
 
 # ---------- channels used between the two scripts ----------
 # The firmware has 16 servo channels, so SERVO17/18 do not exist. Hips and the
-# left wheels use SERVO12-16 (no pin). The right wheels use SERVO10 = pad M10,
-# which must stay unconnected.
+# left wheels use SERVO12-16 (no pin). The right-wheel command uses SERVO11 (pad M11,
+# signal unconnected). SERVO10 = pad M10 is the right solenoid MOSFET (Script12).
 SERVO12_FUNCTION 94
 SERVO13_FUNCTION 95
 SERVO14_FUNCTION 96
 SERVO15_FUNCTION 97
 SERVO16_FUNCTION 98
-SERVO10_FUNCTION 99
+SERVO11_FUNCTION 99
+SERVO10_FUNCTION 105
 # TRIM and MIN 0 so a timed-out value reads 0 (evo_hw.lua then holds the legs and stops
 # the wheels). MIN must not be above TRIM, or ArduPilot refuses to arm.
+SERVO11_MIN 0
 SERVO10_MIN 0
 SERVO12_MIN 0
 SERVO13_MIN 0
 SERVO14_MIN 0
 SERVO15_MIN 0
 SERVO16_MIN 0
+SERVO11_TRIM 0
 SERVO10_TRIM 0
 SERVO12_TRIM 0
 SERVO13_TRIM 0
@@ -103,6 +107,7 @@ SERVO9_FUNCTION 104
 SERVO9_MIN 0
 SERVO9_TRIM 0
 SERVO9_MAX 2500
+SERVO10_MAX 2500
 
 # ---------- ST3020 bus servos ----------
 # 28 = Scripting. evo_hw.lua opens the port at EVH_BAUD (1 Mbit/s = ST3020 default).

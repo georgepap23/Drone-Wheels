@@ -11,7 +11,7 @@
 --   EVT_TEST 3  run one MDD3A channel: EVT_WHEEL 1 = left (M5/M6), 2 = right
 --               (M7/M8); EVT_DIR 1 = forward, 0 = reverse; EVT_DUTY % (max 30)
 --               for EVT_TIME s
---   EVT_TEST 4  solenoid MOSFET (M9) on for EVT_TIME s
+--   EVT_TEST 4  solenoid MOSFET on for EVT_TIME s: EVT_SOL 1 = left (M9), 2 = right (M10)
 --   EVT_TEST 5  move all servos that answer together (one broadcast SYNC WRITE) to
 --               EVT_POS for EVT_TIME s, then back: checks that they move at the same time
 -- A timed test sets EVT_GO back to 0 when it ends: set it to 1 again to repeat.
@@ -21,7 +21,7 @@
 
 -- ================= PARAMETERS =================
 local PARAM_KEY = 50
-assert(param:add_table(PARAM_KEY, "EVT_", 9), "EVT: could not add param table")
+assert(param:add_table(PARAM_KEY, "EVT_", 10), "EVT: could not add param table")
 local function add(i, name, default)
   assert(param:add_param(PARAM_KEY, i, name, default), "EVT: could not add EVT_" .. name)
   return Parameter("EVT_" .. name)
@@ -34,7 +34,8 @@ local P_POS   = add(5, "POS", 2048)    -- target position 0-4095 for test 2
 local P_WHEEL = add(6, "WHEEL", 1)     -- 1 = left, 2 = right for test 3
 local P_DIR   = add(7, "DIR", 1)       -- 1 = forward, 0 = reverse for test 3
 local P_DUTY  = add(8, "DUTY", 10)     -- % for test 3 (max 30)
-local P_TIME  = add(9, "TIME", 2)      -- seconds for tests 2, 3, 4 (max 5)
+local P_TIME  = add(9, "TIME", 2)      -- seconds for tests 2, 3, 4, 5 (max 5)
+local P_SOL   = add(10, "SOL", 1)      -- solenoid side for test 4: 1 = left (M9), 2 = right (M10)
 
 -- ================= CONSTANTS =================
 local ERR, WARN, INFO = 3, 4, 6
@@ -47,8 +48,8 @@ local INST_PING, INST_READ, INST_WRITE, INST_SYNC_WRITE = 0x01, 0x02, 0x03, 0x83
 local BROADCAST = 0xFE
 local REG_TORQUE, REG_ACC, REG_PRESENT_POS = 40, 41, 56
 local OUT_WHEEL = { { 100, 101 }, { 102, 103 } }   -- {A, B} for left and right
-local OUT_SOL = 104
-local ALL_OUT = { 100, 101, 102, 103, 104 }
+local OUT_SOL = { 104, 105 }                       -- {left, right} solenoid MOSFETs
+local ALL_OUT = { 100, 101, 102, 103, 104, 105 }
 
 local function say(sev, msg) gcs:send_text(sev, "EVT: " .. msg) end
 local function now_ms() return millis():tofloat() end
@@ -219,8 +220,11 @@ local function begin(test)
     say(INFO, string.format("wheels side %d, %s, %.0f %%, %.1f s",
       side, fwd and "forward" or "reverse", duty, time_s))
   elseif test == 4 then
-    act = { kind = "sol", t0 = t, test = test, time = time_s }
-    say(INFO, string.format("solenoid on for %.1f s", time_s))
+    local side = (math.floor(P_SOL:get()) == 2) and 2 or 1
+    local o = OUT_SOL[side]
+    act = { kind = "sol", t0 = t, test = test, time = time_s, out = o }
+    say(INFO, string.format("solenoid %s (M%d) on for %.1f s",
+      side == 1 and "left" or "right", side == 1 and 9 or 10, time_s))
   else
     if not port_ok then return stop_test("no bus port") end
     local ids, back = {}, {}
@@ -304,7 +308,7 @@ local function run_action(t, want)
     end
   elseif a.kind == "sol" then
     if el < a.time * 1000 then
-      want[OUT_SOL] = full_pulse()
+      want[a.out] = full_pulse()
     else
       finish("solenoid done")
     end

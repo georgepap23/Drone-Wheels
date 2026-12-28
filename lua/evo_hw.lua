@@ -6,7 +6,7 @@
 --   evoborne.lua output              real part                  this script
 --   Script1-4 (94-97) hip PWM   ->   4x Waveshare ST3020        serial bus packets (UART)
 --   Script5/6 (98/99) wheel PWM ->   2x Cytron MDD3A            A/B duty-cycle PWM (100-103)
---   (legs moving)               ->   4x JF-0630 solenoid locks  MOSFET output (104)
+--   (legs moving)               ->   4x JF-0530B solenoid locks MOSFET outputs (104 left, 105 right)
 --
 -- Do NOT copy this file into the SITL/Gazebo scripts folder: there is no bus
 -- there (it just prints "no serial port" and stops).
@@ -32,12 +32,21 @@
 --   UART5 (SERIAL5_PROTOCOL 28) TX/RX/GND -> Waveshare Bus Servo Adapter (A)
 --   M5/M6 -> MDD3A left  M1A+M2A / M1B+M2B   (swap A/B if a side runs backwards)
 --   M7/M8 -> MDD3A right M1A+M2A / M1B+M2B
---   M9    -> gate of the logic-level MOSFET that switches the 4 solenoids
+--   M9    -> gate of the logic-level MOSFET for the LEFT solenoids (FL, RL), function 104
+--   M10   -> gate of the logic-level MOSFET for the RIGHT solenoids (FR, RR), function 105
+--   M11   -> right-wheel command (function 99, SERVO11), signal pin unconnected
 --
 -- Calibration (bench, props OFF): see lua/README.md "Real vehicle".
 --   EVH_D_xx / EVH_F_xx are the raw servo positions (0..4095, 4096 = 360 deg)
 --   of each leg in DRIVE and FLY. Defaults are equal on purpose: the script
 --   refuses to move anything until they are calibrated.
+--
+-- Masks (bench tests of part of the robot, see lua/PIPELINE_CODE.md)
+--   EVH_LEGMASK   bit0 FL, bit1 FR, bit2 RL, bit3 RR. 15 = all four (the robot).
+--                 Legs not in the mask are never probed, commanded or checked.
+--   EVH_WHEELMASK bit0 left MDD3A (M5/M6), bit1 right MDD3A (M7/M8). 3 = both.
+--                 A side not in the mask is held braked (both inputs low).
+--   The defaults are the full robot, so the mask does nothing unless changed.
 
 -- ================= CONSTANTS =================
 local LOOP_MS        = 20
@@ -49,7 +58,8 @@ local MSG_MS         = 3000     -- repeat period for warnings
 local LEGS      = { "FL", "FR", "RL", "RR" }
 local HIP_FUNC  = { 94, 95, 96, 97 }   -- written by evoborne.lua (1000 = DRIVE .. 2000 = FLY)
 local WHEEL_L, WHEEL_R = 98, 99        -- written by evoborne.lua (1500 = stop)
-local OUT_LA, OUT_LB, OUT_RA, OUT_RB, OUT_LOCK = 100, 101, 102, 103, 104
+local OUT_LA, OUT_LB, OUT_RA, OUT_RB = 100, 101, 102, 103
+local OUT_LOCK_L, OUT_LOCK_R = 104, 105          -- solenoid MOSFETs: left legs, right legs
 
 -- Feetech STS protocol (ST3020): FF FF id len inst params.. checksum
 local INST_READ, INST_WRITE, INST_SYNC_WRITE = 0x02, 0x03, 0x83
@@ -60,7 +70,7 @@ local ERR, WARN, INFO = 3, 4, 6
 
 -- ================= PARAMETERS =================
 local PARAM_KEY = 48
-assert(param:add_table(PARAM_KEY, "EVH_", 21), "EVH: could not add param table")
+assert(param:add_table(PARAM_KEY, "EVH_", 23), "EVH: could not add param table")
 local function add(i, name, default)
   assert(param:add_param(PARAM_KEY, i, name, default), "EVH: could not add EVH_" .. name)
   return Parameter("EVH_" .. name)
@@ -80,6 +90,8 @@ local P_UNLOCK_MS = add(18, "UNLOCK_MS", 300)  -- solenoid pull-in time before m
 local P_LOCK_MS   = add(19, "LOCK_MS", 300)    -- time in position before releasing solenoids
 local P_WHEELS    = add(20, "WHEELS", 1)       -- 1 = drive MDD3A on 100-103, 0 = leave wheels alone
 local P_SOL_MAX   = add(21, "SOL_MAX_MS", 8000) -- warn if solenoids stay on longer
+local P_LEGMASK   = add(22, "LEGMASK", 15)     -- bit0 FL, bit1 FR, bit2 RL, bit3 RR (15 = all)
+local P_WHEELMASK = add(23, "WHEELMASK", 3)    -- bit0 left MDD3A, bit1 right MDD3A (3 = both)
 
 local function say(sev, msg) gcs:send_text(sev, "EVH: " .. msg) end
 local function now_ms() return millis():tofloat() end
@@ -101,7 +113,7 @@ local auth_id = arming:get_aux_auth_id()
 
 -- ================= OUTPUTS =================
 local out_ch = {}
-for _, f in ipairs({ OUT_LA, OUT_LB, OUT_RA, OUT_RB, OUT_LOCK }) do
+for _, f in ipairs({ OUT_LA, OUT_LB, OUT_RA, OUT_RB, OUT_LOCK_L, OUT_LOCK_R }) do
   out_ch[f] = SRV_Channels:find_channel(f)
 end
 local function out(func, pwm)
@@ -172,9 +184,30 @@ for i = 1, 4 do
   servo[i] = { id = nil, pos = nil, load = 0, err = 0, seen = nil }
 end
 
+-- Legs in EVH_LEGMASK (set in step()). Inactive legs are never used, so their
+-- bus IDs may repeat an active one without harm.
+local active = { true, true, true, true }
+local cfg_ok, cfg_msg = true, nil
+
 local function servo_by_id(id)
-  for i = 1, 4 do if servo[i].id == id then return servo[i] end end
+  for i = 1, 4 do
+    if active[i] and servo[i].id == id then return servo[i] end
+  end
   return nil
+end
+
+-- Check the masks before anything moves. Returns false and a reason if they are unsafe.
+local function check_config(mask, wmask)
+  if mask < 1 or mask > 15 then return false, "EVH_LEGMASK must be 1..15" end
+  if wmask < 0 or wmask > 3 then return false, "EVH_WHEELMASK must be 0..3" end
+  local seen = {}
+  for i = 1, 4 do
+    if active[i] then
+      if seen[servo[i].id] then return false, "two active legs share bus ID " .. servo[i].id end
+      seen[servo[i].id] = true
+    end
+  end
+  return true
 end
 
 -- status packet parser. Our own requests echo back on a half-duplex bus; a
@@ -225,13 +258,17 @@ local function sync_goals(goals)
   local speed = round(clamp(P_SPEED:get(), 0, 3400))
   local acc = round(clamp(P_ACC:get(), 0, 254))
   local p = { REG_ACC, 7 }
+  local n = 0
   for i = 1, 4 do
-    local g = round(clamp(goals[i], 0, 4095))
-    for _, b in ipairs({ servo[i].id, acc, g & 0xFF, g >> 8, 0, 0, speed & 0xFF, speed >> 8 }) do
-      p[#p + 1] = b
+    if active[i] then
+      local g = round(clamp(goals[i], 0, 4095))
+      for _, b in ipairs({ servo[i].id, acc, g & 0xFF, g >> 8, 0, 0, speed & 0xFF, speed >> 8 }) do
+        p[#p + 1] = b
+      end
+      n = n + 1
     end
   end
-  send(BROADCAST, INST_SYNC_WRITE, p)
+  if n > 0 then send(BROADCAST, INST_SYNC_WRITE, p) end
 end
 
 -- ================= STATE =================
@@ -245,6 +282,7 @@ local t_inpos = nil
 local poll = 1
 local last_msg = {}
 local tick = 0
+local last_mask = nil             -- EVH_LEGMASK seen on the previous loop
 
 local function warn_every(key, sev, msg)
   local t = now_ms()
@@ -261,7 +299,7 @@ end
 
 local function calibrated()
   for i = 1, 4 do
-    if math.abs(P_F[i]:get() - P_D[i]:get()) < 4 * P_TOL:get() then return false, LEGS[i] end
+    if active[i] and math.abs(P_F[i]:get() - P_D[i]:get()) < 4 * P_TOL:get() then return false, LEGS[i] end
   end
   return true
 end
@@ -279,14 +317,18 @@ end
 
 local function all_near(target, tol)
   for i = 1, 4 do
-    local s = servo[i]
-    if not alive(s) or not s.pos or math.abs(s.pos - target[i]) > tol then return false, i end
+    if active[i] then
+      local s = servo[i]
+      if not alive(s) or not s.pos or math.abs(s.pos - target[i]) > tol then return false, i end
+    end
   end
   return true
 end
 
 local function differs(a, b, tol)
-  for i = 1, 4 do if math.abs(a[i] - b[i]) > tol then return true end end
+  for i = 1, 4 do
+    if active[i] and math.abs(a[i] - b[i]) > tol then return true end
+  end
   return false
 end
 
@@ -343,8 +385,12 @@ local function update_arming()
     arming:set_aux_auth_failed(auth_id, "EVH: SERVO5-9_TRIM must be 0")
     return
   end
+  if not cfg_ok then
+    arming:set_aux_auth_failed(auth_id, "EVH: " .. tostring(cfg_msg))
+    return
+  end
   for i = 1, 4 do
-    if not alive(servo[i]) then
+    if active[i] and not alive(servo[i]) then
       arming:set_aux_auth_failed(auth_id, "EVH: servo " .. LEGS[i] .. " not answering")
       return
     end
@@ -367,11 +413,40 @@ local function step()
   local t = now_ms()
   for i = 1, 4 do servo[i].id = math.floor(P_ID[i]:get()) end
 
+  -- masks: which legs and sides are in use this run
+  local mask = math.floor(P_LEGMASK:get())
+  local wmask = math.floor(P_WHEELMASK:get())
+  for i = 1, 4 do active[i] = ((mask >> (i - 1)) & 1) == 1 end
+  cfg_ok, cfg_msg = check_config(mask, wmask)
+
   if not port_ok then                    -- no bus: keep outputs off, keep ARM blocked
     all_off()
     update_arming()
     return
   end
+
+  if not cfg_ok then                     -- bad masks: FAULT (recover with EVH_ENABLE 0 then 1)
+    if state ~= ST_FAULT then
+      all_off()
+      set_state(ST_FAULT)
+      warn_every("cfg", ERR, "config: " .. tostring(cfg_msg) .. " - FAULT, outputs off")
+    end
+    txq = {}
+    update_arming()
+    return
+  end
+
+  -- A changed leg mask: a leg switched back in may hold an old target, so hold every
+  -- active leg where it is now and FAULT. Toggle EVH_ENABLE 0 then 1 to continue.
+  if last_mask ~= nil and last_mask ~= mask then
+    for i = 1, 4 do
+      if active[i] and servo[i].pos then held[i] = servo[i].pos end
+    end
+    all_off()
+    set_state(ST_FAULT)
+    say(WARN, "EVH_LEGMASK changed: FAULT, legs held. Set EVH_ENABLE 0 then 1")
+  end
+  last_mask = mask
 
   if P_ENABLE:get() < 1 then
     if state ~= ST_OFF then
@@ -391,12 +466,18 @@ local function step()
   -- poll one servo (each servo about every 80 ms). Only when nothing else is waiting,
   -- so position reads never push a goal or torque command back in the queue.
   if #txq == 0 then
-    send(servo[poll].id, INST_READ, { REG_PRESENT_POS, 6 })
-    poll = poll % 4 + 1
+    for _ = 1, 4 do                      -- next ACTIVE leg (skips legs not in the mask)
+      local i = poll
+      poll = poll % 4 + 1
+      if active[i] then
+        send(servo[i].id, INST_READ, { REG_PRESENT_POS, 6 })
+        break
+      end
+    end
   end
 
   for i = 1, 4 do
-    if servo[i].err ~= 0 then
+    if active[i] and servo[i].err ~= 0 then
       warn_every("err" .. i, WARN, string.format("servo %s error flags 0x%02X", LEGS[i], servo[i].err))
     end
   end
@@ -413,14 +494,20 @@ local function step()
 
   if state == ST_PROBE then
     local missing = nil
-    for i = 1, 4 do if not alive(servo[i]) or not servo[i].pos then missing = missing or i end end
+    for i = 1, 4 do
+      if active[i] and (not alive(servo[i]) or not servo[i].pos) then missing = missing or i end
+    end
     if not cal_ok then
       -- calibration aid: torque OFF so the legs can be moved by hand, and
       -- report the raw positions to copy into EVH_D_xx / EVH_F_xx
       if not last_msg.cal or t - last_msg.cal > MSG_MS then
-        for i = 1, 4 do send(servo[i].id, INST_WRITE, { REG_TORQUE, 0 }) end
+        for i = 1, 4 do
+          if active[i] then send(servo[i].id, INST_WRITE, { REG_TORQUE, 0 }) end
+        end
         local p = {}
-        for i = 1, 4 do p[i] = servo[i].pos and tostring(servo[i].pos) or "--" end
+        for i = 1, 4 do
+          p[i] = (active[i] and servo[i].pos) and tostring(servo[i].pos) or "--"
+        end
         warn_every("cal", WARN, "calibrate EVH_D_" .. cal_leg .. " / EVH_F_" .. cal_leg)
         say(INFO, string.format("pos FL %s FR %s RL %s RR %s", p[1], p[2], p[3], p[4]))
       end
@@ -430,10 +517,14 @@ local function step()
       end
     else
       -- hold where they are, then switch torque on: no jump at power-up
-      for i = 1, 4 do held[i] = servo[i].pos end
+      for i = 1, 4 do
+        if active[i] then held[i] = servo[i].pos end
+      end
       drive_goals(held)
-      for i = 1, 4 do send(servo[i].id, INST_WRITE, { REG_TORQUE, 1 }) end
-      say(INFO, "4 servos found, torque on")
+      for i = 1, 4 do
+        if active[i] then send(servo[i].id, INST_WRITE, { REG_TORQUE, 1 }) end
+      end
+      say(INFO, "legs in mask found, torque on")
       set_state(ST_LOCKED)
     end
 
@@ -484,13 +575,18 @@ local function step()
   -- FAULT: keep the legs where they stopped, solenoids off, wheels stopped
   if state == ST_FAULT then drive_goals(held) end
 
+  -- solenoids per side: a MOSFET is on only while a leg of its side is active and locking
   local full = full_pulse()
-  out(OUT_LOCK, lock_on and full or 0)
+  local left_active  = active[1] or active[3]    -- FL, RL
+  local right_active = active[2] or active[4]    -- FR, RR
+  out(OUT_LOCK_L, (lock_on and left_active) and full or 0)
+  out(OUT_LOCK_R, (lock_on and right_active) and full or 0)
 
   if P_WHEELS:get() >= 1 then
     local ok = state == ST_LOCKED and legs_at("D") and not arming:is_armed()
-    wheel_side(WHEEL_L, OUT_LA, OUT_LB, ok, full)
-    wheel_side(WHEEL_R, OUT_RA, OUT_RB, ok, full)
+    -- a side outside EVH_WHEELMASK is braked (both inputs low), never driven
+    wheel_side(WHEEL_L, OUT_LA, OUT_LB, ok and (wmask & 1) == 1, full)
+    wheel_side(WHEEL_R, OUT_RA, OUT_RB, ok and (wmask & 2) == 2, full)
   end
 
   pump()                 -- one bus packet this loop (queued in the order they were made)
